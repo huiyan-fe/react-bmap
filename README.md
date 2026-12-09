@@ -310,6 +310,27 @@ trackRef.current?.setSpeed(2);
 
 > 注意：`strokeColor` 需要配合 `strokeWeight > 0` 才可见（SDK 默认 `strokeWeight = 0` 表示不描边）。
 
+### 要素编辑（Point / Polyline / Polygon）
+
+`PointLayer` / `PolylineLayer` / `PolygonLayer` 支持拖动顶点、右键删点。用 `editingId` 控制编辑目标，`ref` 上可命令式开关并读取编辑后的数据：
+
+```tsx
+const layerRef = useRef<VisualLayerRef>(null);
+const [editingId, setEditingId] = useState<LayerEditingId | null>(null);
+
+<PointLayer
+  ref={layerRef}
+  data={geojson}
+  editingId={editingId}                                   // null 结束编辑
+  editingStyle={{ fillColor: '#ff7a00' }}                 // 编辑中高亮
+  onClick={(e) => setEditingId(e.value ?? null)}          // 点击要素进入编辑
+  onEditEnd={() => console.log(layerRef.current?.getData())}
+/>
+```
+
+事件：`onEditStart` / `onEditEnd` / `onVertexDragStart` / `onVertexDragging` / `onVertexDragEnd` / `onVertexDel`。
+`ref` 方法：`enableEditing` / `disableEditing` / `setFeatureStyle` / `getEditingId` / `getData` / `getRaw`。
+
 ### 外部库接入图层
 
 `ThreejsLayer`（three.js）、`DeckglLayer`（deck.gl）、`WebGLCustomLayer`（自写 WebGL）都不在包里打包这些库，由宿主挂到全局：

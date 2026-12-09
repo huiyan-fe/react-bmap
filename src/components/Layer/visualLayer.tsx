@@ -5,15 +5,21 @@
  * - 事件通过 driver.addEventListener(handle, sdkEvent, handler) 绑定
  *
  * 各图层的 optionKeys 决定哪些 props 进构造函数；data 单独走 setData。
+ *
+ * 声明 `editing: true` 的图层（Point / Polyline / Polygon）额外支持要素编辑：
+ * - props：editingId（要编辑的要素 id）、editingStyle（编辑中高亮）、editingOptions（handleStyle 等）
+ * - 事件：onEditStart（editstart）、onEditEnd（editend）
+ * - ref 句柄：enableEditing / disableEditing / setFeatureStyle / getEditingId / getData / getRaw
  */
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { ComponentType } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import type { ForwardedRef, ForwardRefExoticComponent, ForwardRefRenderFunction, PropsWithoutRef, RefAttributes } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
 import { stableStringify } from '../../utils/stableStringify';
 import { debugWarn } from '../../utils/debugWarn';
 import type { BMapDriver } from '../../drivers/types';
 import type { LayerHandle } from '../../types';
+import type { GraphEditEvent } from '../../types/events';
 
 export interface VisualLayerBaseProps {
   /** GeoJSON 数据源；变化时调用 raw.setData() */
@@ -29,17 +35,114 @@ export interface CreateVisualLayerConfig {
   optionKeys: string[];
   /** SDK 事件名 → 组件 prop 名 */
   events?: Array<{ sdk: string; prop: string }>;
+  /** 是否启用要素编辑（enableEditing / setFeatureStyle / editend） */
+  editing?: boolean;
+  /** 先 setData 再 addLayer（TextLayer 需要，避免文字图集重建导致描边暗边） */
+  setDataBeforeAdd?: boolean;
 }
 
-export function createVisualLayer<P extends VisualLayerBaseProps>(cfg: CreateVisualLayerConfig): ComponentType<P> {
-  const Comp = function VisualLayer(props: P): null {
+/** 要素 id：SDK 支持 string | number | { id } 三种形态 */
+export type LayerEditingId = string | number | { id: string | number };
+
+/** 归一化成 SDK 可比较的原始 id（{ id } 取 id） */
+function normalizeEditingId(id: LayerEditingId | null | undefined): string | number | null {
+  if (id === null || id === undefined) return null;
+  if (typeof id === 'object') return id.id ?? null;
+  return id;
+}
+
+/** 要素编辑相关 props（Point / Polyline / Polygon 图层支持） */
+export interface VisualLayerEditingProps {
+  /** 要编辑的要素 id（GeoJSON feature.id / 拾取事件的 e.value）；传 null / undefined 结束编辑 */
+  editingId?: LayerEditingId | null;
+  /** 编辑中要素的高亮样式，内部调用 setFeatureStyle，结束编辑时清除 */
+  editingStyle?: Record<string, unknown> | null;
+  /** enableEditing 第二参，如 { handleStyle: { size, midSize, fillColor, strokeColor, strokeWeight } } */
+  editingOptions?: Record<string, unknown>;
+  /** 开始拖拽编辑点时触发（SDK editstart） */
+  onEditStart?: (e: GraphEditEvent) => void;
+  /** 一次编辑结束（SDK editend），结果已写回图层数据 */
+  onEditEnd?: (e: GraphEditEvent) => void;
+  /** 开始拖拽顶点（SDK vertexdragstart） */
+  onVertexDragStart?: (e: unknown) => void;
+  /** 拖拽顶点过程中持续触发（SDK vertexdragging） */
+  onVertexDragging?: (e: unknown) => void;
+  /** 拖拽顶点结束（SDK vertexdragend） */
+  onVertexDragEnd?: (e: unknown) => void;
+  /** 右键删除顶点（SDK vertexdel） */
+  onVertexDel?: (e: unknown) => void;
+}
+
+/** 可视化图层的命令式句柄 */
+export interface VisualLayerRef {
+  /** 原生图层实例（BMap.PointLayer 等） */
+  getRaw(): unknown;
+  /** 进入编辑：id 为要素 id，options 透传给 SDK（如 { handleStyle }） */
+  enableEditing(id: LayerEditingId, options?: Record<string, unknown>): void;
+  /** 退出编辑 */
+  disableEditing(): void;
+  /** 按 id 设置要素样式；style 传 null 恢复原样式 */
+  setFeatureStyle(id: LayerEditingId, style: Record<string, unknown> | null): void;
+  /** 当前处于编辑中的要素 id */
+  getEditingId(): string | number | null;
+  /** 图层当前数据（编辑结果已写回） */
+  getData(): unknown;
+}
+
+/** 编辑事件表：editing 图层会自动挂上 */
+export const VISUAL_LAYER_EDITING_EVENTS = [
+  { sdk: 'editstart', prop: 'onEditStart' },
+  { sdk: 'editend', prop: 'onEditEnd' },
+  { sdk: 'vertexdragstart', prop: 'onVertexDragStart' },
+  { sdk: 'vertexdragging', prop: 'onVertexDragging' },
+  { sdk: 'vertexdragend', prop: 'onVertexDragEnd' },
+  { sdk: 'vertexdel', prop: 'onVertexDel' },
+];
+
+export function createVisualLayer<P extends VisualLayerBaseProps>(
+  cfg: CreateVisualLayerConfig,
+): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<VisualLayerRef>> {
+  // forwardRef 的泛型 P 会带 PropsWithoutRef 的分布问题（P 可能含 ref），这里统一收窄一次
+  const Inner = function VisualLayer(props: P, ref: ForwardedRef<VisualLayerRef>): null {
     const { map, driver } = useMapContext();
     const handleRef = useRef<LayerHandle | null>(null);
     const handlersRef = useLatest(props);
     const appliedDataKeyRef = useRef<string | null>(null);
+    // 当前处于编辑中的要素 id（组件视角，含 ref 手动开启的编辑）
+    const editingIdRef = useRef<string | number | null>(null);
+    // 已下发的 editingOptions，用于判断"真的变了才重开编辑"
+    const editingOptionsKeyRef = useRef<string | null>(null);
+
+    const editProps = props as unknown as VisualLayerEditingProps;
 
     const ctorKey = stableStringify(cfg.optionKeys.map((k) => (props as Record<string, unknown>)[k]));
     const dataKey = props.data !== undefined ? stableStringify(props.data) : '';
+    const editingStyleKey = cfg.editing ? stableStringify(editProps.editingStyle) : '';
+    const editingOptionsKey = cfg.editing ? stableStringify(editProps.editingOptions) : '';
+
+    const rawOf = () => (handleRef.current ? (handleRef.current.raw as any) : null);
+
+    /** 退出编辑：清掉组件加的高亮并关闭编辑态 */
+    const exitEditing = (id: string | number | null) => {
+      if (id === null) return;
+      const raw = rawOf();
+      if (!raw) return;
+      try { raw.setFeatureStyle?.(id, null); } catch { /* ignore */ }
+      try { raw.disableEditing?.(); } catch { /* ignore */ }
+    };
+
+    /** 进入编辑：先按 editingStyle 高亮，再 enableEditing(id, editingOptions) */
+    const enterEditing = (id: string | number) => {
+      const raw = rawOf();
+      if (!raw) return;
+      const p = handlersRef.current as unknown as VisualLayerEditingProps;
+      if (p.editingStyle) {
+        try { raw.setFeatureStyle?.(id, p.editingStyle); } catch { /* ignore */ }
+      }
+      try { raw.enableEditing?.(id, p.editingOptions); } catch { /* ignore */ }
+      editingIdRef.current = id;
+      editingOptionsKeyRef.current = stableStringify(p.editingOptions);
+    };
 
     useLayoutEffect(() => {
       if (!map || !driver) return;
@@ -51,7 +154,18 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(cfg: CreateVis
       const h = cfg.factory(driver, opts);
       if (!h) return;
       handleRef.current = h;
+
+      const applyData = () => {
+        if (props.data === undefined) return;
+        try { (h.raw as any)?.setData?.(props.data, props.setDataParams); }
+        catch (e) { debugWarn(`${cfg.displayName}.setData`, e); }
+      };
+
+      // TextLayer 需要先喂数据再挂载：挂载时 _initGL 会创建文字纹理图集，
+      // 先挂载再 setData 会多一次图集重建，文字边缘易采样到黑边。
+      if (cfg.setDataBeforeAdd) applyData();
       driver.addLayer(map, h);
+      if (!cfg.setDataBeforeAdd) applyData();
 
       const unsubs: Array<() => void> = [];
       for (const { sdk, prop } of cfg.events ?? []) {
@@ -63,13 +177,20 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(cfg: CreateVis
         } catch { /* 事件不支持时忽略 */ }
       }
 
-      if (props.data !== undefined) {
-        try { (h.raw as any)?.setData?.(props.data, props.setDataParams); }
-        catch (e) { debugWarn(`${cfg.displayName}.setData`, e); }
-      }
       appliedDataKeyRef.current = dataKey;
 
+      // 图层重建后按最新 editingId 恢复编辑态（重建会清掉 SDK 侧的编辑句柄）
+      editingIdRef.current = null;
+      if (cfg.editing) {
+        const next = normalizeEditingId((handlersRef.current as unknown as VisualLayerEditingProps).editingId);
+        if (next !== null) enterEditing(next);
+      }
+
       return () => {
+        if (cfg.editing) {
+          exitEditing(editingIdRef.current);
+          editingIdRef.current = null;
+        }
         unsubs.forEach((u) => { try { u(); } catch { /* ignore */ } });
         try { driver.removeLayer(map, h); } catch { /* ignore */ }
         handleRef.current = null;
@@ -87,8 +208,77 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(cfg: CreateVis
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dataKey]);
 
+    // editingId 变化 → 切换编辑要素
+    useEffect(() => {
+      if (!cfg.editing) return;
+      const next = normalizeEditingId((props as unknown as VisualLayerEditingProps).editingId);
+      if (next === editingIdRef.current) return;
+      exitEditing(editingIdRef.current);
+      editingIdRef.current = null;
+      if (next !== null) enterEditing(next);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editProps.editingId]);
+
+    // editingStyle 变化 → 更新当前编辑要素的高亮
+    useEffect(() => {
+      if (!cfg.editing) return;
+      const id = editingIdRef.current;
+      const raw = rawOf();
+      if (id === null || !raw) return;
+      try { raw.setFeatureStyle?.(id, editProps.editingStyle ?? null); } catch { /* ignore */ }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editingStyleKey]);
+
+    // editingOptions 变化 → SDK 没有更新接口，重开一次编辑生效
+    useEffect(() => {
+      if (!cfg.editing) return;
+      const id = editingIdRef.current;
+      const raw = rawOf();
+      if (id === null || !raw) return;
+      if (editingOptionsKeyRef.current === editingOptionsKey) return;
+      try { raw.disableEditing?.(); } catch { /* ignore */ }
+      try { raw.enableEditing?.(id, editProps.editingOptions); } catch { /* ignore */ }
+      editingOptionsKeyRef.current = editingOptionsKey;
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editingOptionsKey]);
+
+    // 命令式句柄：方法调用时读 handleRef，始终指向当前图层
+    useImperativeHandle(ref, () => ({
+      getRaw: () => handleRef.current?.raw ?? null,
+      enableEditing: (id, options) => {
+        const raw = rawOf();
+        if (!raw) return;
+        const normalized = normalizeEditingId(id);
+        if (normalized === null) return;
+        const p = handlersRef.current as unknown as VisualLayerEditingProps;
+        if (p.editingStyle) {
+          try { raw.setFeatureStyle?.(normalized, p.editingStyle); } catch { /* ignore */ }
+        }
+        try { raw.enableEditing?.(normalized, options ?? p.editingOptions); } catch { /* ignore */ }
+        editingIdRef.current = normalized;
+        editingOptionsKeyRef.current = stableStringify(options ?? p.editingOptions);
+      },
+      disableEditing: () => {
+        exitEditing(editingIdRef.current);
+        editingIdRef.current = null;
+      },
+      setFeatureStyle: (id, style) => {
+        const raw = rawOf();
+        if (!raw) return;
+        try { raw.setFeatureStyle?.(id, style); } catch { /* ignore */ }
+      },
+      getEditingId: () => editingIdRef.current,
+      getData: () => {
+        const raw = rawOf();
+        try { return raw?.getData?.(); } catch { return null; }
+      },
+    }), []);
+
     return null;
   };
+  const Comp = forwardRef(Inner as unknown as ForwardRefRenderFunction<VisualLayerRef, PropsWithoutRef<P>>) as ForwardRefExoticComponent<
+    PropsWithoutRef<P> & RefAttributes<VisualLayerRef>
+  >;
   Comp.displayName = cfg.displayName;
   return Comp;
 }

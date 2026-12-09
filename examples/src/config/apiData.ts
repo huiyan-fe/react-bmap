@@ -80,6 +80,29 @@ const layerData: ApiProp[] = [
   { name: 'selectedColor', type: 'string', required: false, description: '选中高亮颜色' },
 ];
 
+// ─── 可视化图层要素编辑（PointLayer / PolylineLayer / PolygonLayer 共用，2.1.1） ───
+const visualEditingProps: ApiProp[] = [
+  { name: 'editingId', type: 'string | number | { id } | null', required: false, description: '要编辑的要素 id（也可传拾取事件的 e.value）；null / undefined 结束编辑。2.1.1 新增' },
+  { name: 'editingStyle', type: 'object | null', required: false, description: '编辑中要素的高亮样式（内部 setFeatureStyle），结束编辑时清除。2.1.1 新增' },
+  { name: 'editingOptions', type: 'object', required: false, description: 'enableEditing 第二参，如 { handleStyle: { size, midSize, fillColor, strokeColor, strokeWeight } }。2.1.1 新增' },
+];
+const visualEditingEvents: ApiProp[] = [
+  { name: 'onEditStart', type: '(e: unknown) => void', required: false, description: '进入编辑时触发（拖动 / 删点前）。2.1.1 新增' },
+  { name: 'onEditEnd', type: '(e: unknown) => void', required: false, description: '一次编辑结束；改动已写回 getData()。2.1.1 新增' },
+  { name: 'onVertexDragStart', type: '(e: unknown) => void', required: false, description: '开始拖拽顶点时触发。2.1.1 新增' },
+  { name: 'onVertexDragging', type: '(e: unknown) => void', required: false, description: '拖拽顶点过程中持续触发。2.1.1 新增' },
+  { name: 'onVertexDragEnd', type: '(e: unknown) => void', required: false, description: '拖拽顶点结束时触发。2.1.1 新增' },
+  { name: 'onVertexDel', type: '(e: unknown) => void', required: false, description: '右键删除顶点时触发。2.1.1 新增' },
+];
+const visualEditingRefs: ApiProp[] = [
+  { name: 'ref.enableEditing()', type: '(id, options?) => void', required: false, description: '命令式进入编辑（id 也可传 e.value）。2.1.1 新增' },
+  { name: 'ref.disableEditing()', type: '() => void', required: false, description: '命令式结束编辑。2.1.1 新增' },
+  { name: 'ref.setFeatureStyle()', type: '(id, style | null) => void', required: false, description: '按 id 设置 / 清除单个要素的覆盖样式。2.1.1 新增' },
+  { name: 'ref.getEditingId()', type: '() => string | number | null', required: false, description: '当前编辑中的要素 id。2.1.1 新增' },
+  { name: 'ref.getData()', type: '() => any', required: false, description: '图层当前数据（编辑结果已写回）。2.1.1 新增' },
+  { name: 'ref.getRaw()', type: '() => unknown', required: false, description: '原生图层实例（逃生舱）。2.1.1 新增' },
+];
+
 // ─── 路线检索 Hook 公共 option 片段（DrivingRouteOptions） ───
 // 注意：这些是传给 hook 的入参，不是组件 props
 const routeCommon: ApiProp[] = [
@@ -708,6 +731,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
   // ─── 数据可视化图层（4.0+ Visualization，2.1.0 新增）───
   // 统一语义：构造期选项变化 → 重建图层；data 变化 → raw.setData()；事件用 VisualPickEvent。
   'heatmap-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'size / unit', type: 'number / "px" | "m"', required: false, description: '热力核半径（默认 20）与单位（默认 px）' },
     { name: 'max / min', type: 'number', required: false, description: '权重归一化上下界，默认 100 / 0' },
@@ -718,6 +742,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'onClick / onMouseOver / onMouseOut', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件（enablePicked 时命中要素带 e.value）' },
   ],
   'cluster-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'clusterRadius / clusterMinPoints', type: 'number', required: false, description: '聚合半径（默认 60）与成簇最小点数（默认 2）' },
     { name: 'clusterMinZoom / clusterMaxZoom', type: 'number', required: false, description: '聚合起止层级（默认 3 / 16）' },
@@ -729,32 +754,45 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'onClick / onMouseOver / onMouseOut / onChange', type: '(e) => void', required: false, description: '拾取与聚合结果变化事件' },
   ],
   'point-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'shape / size', type: 'string / number', required: false, description: '点形状（circle/square/triangle/diamond，默认 circle）与尺寸（默认 12px）' },
     { name: 'icon / iconSize', type: 'unknown', required: false, description: '图标（url / canvas / Icon / function(properties)），设置后优先于 shape' },
     { name: 'fillColor / fillOpacity / strokeColor / strokeWeight', type: 'string / number', required: false, description: '填充与描边样式' },
     { name: 'scale / rotation / offset / anchor / isFlat', type: 'unknown', required: false, description: '整体缩放、旋转、像素偏移、锚点、是否贴地' },
     ...layerCommon,
+    ...visualEditingProps,
+    ...visualEditingRefs,
     { name: 'onClick / onMouseOver / onMouseOut / onMouseMove', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件' },
+    ...visualEditingEvents,
   ],
   'polyline-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'strokeColor / strokeWeight / strokeOpacity', type: 'string / number', required: false, description: '线色（默认 #3075FE）、线宽（默认 2）、透明度' },
     { name: 'strokeLineJoin / strokeLineCap / strokeStyle', type: 'string', required: false, description: '连接方式 / 线帽 / 线型（solid|dashed|dotted）' },
     { name: 'dashArray', type: 'number[]', required: false, description: '虚线线段数组（strokeStyle = dashed 时生效）' },
     { name: 'strokeTexture*', type: 'string / number / boolean', required: false, description: '纹理贴图 url / 宽高 / 是否重复铺满 / 间距 / 颜色' },
     ...layerCommon,
+    ...visualEditingProps,
+    ...visualEditingRefs,
     { name: 'onClick / onMouseOver / onMouseOut / onMouseMove', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件' },
+    ...visualEditingEvents,
   ],
   'polygon-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'fillColor / fillOpacity', type: 'string / number', required: false, description: '填充色（默认 #3075FE）与透明度' },
     { name: 'strokeColor / strokeWeight / strokeOpacity', type: 'string / number', required: false, description: '描边样式' },
     { name: 'fillTextureUrl / fillTextureSize / fillTextureAlphaOnly', type: 'unknown', required: false, description: '填充纹理与 alpha-only 染色模式' },
     ...layerCommon,
+    ...visualEditingProps,
+    ...visualEditingRefs,
     { name: 'onClick / onMouseOver / onMouseOut / onMouseMove', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件' },
+    ...visualEditingEvents,
   ],
   'text-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'text', type: 'string | ((properties) => string)', required: false, description: '文本内容，支持按要素属性动态取值' },
     { name: 'fontSize / fontFamily / fontWeight / color', type: 'unknown', required: false, description: '字体与颜色（color 支持 function(properties)）' },
@@ -765,6 +803,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'onClick / onMouseOver / onMouseOut / onMouseMove', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件' },
   ],
   'bar-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'color / height', type: 'unknown', required: false, description: '柱体颜色与高度，支持 number / 数组 / function 表达式' },
     { name: 'size / edgeCount / unit', type: 'number / string', required: false, description: '半径基准（默认 50000）、棱数（默认 4）、单位 m|px' },
@@ -773,6 +812,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'onClick / onMouseOver / onMouseOut / onMouseMove', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件' },
   ],
   'fly-line-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'strokeColor / strokeWeight / strokeOpacity', type: 'string / number', required: false, description: '线色（默认 rgba(255,71,26,.9)）、线宽（默认 4）、透明度' },
     { name: 'mode / arcHeight / curvature / segments', type: 'unknown', required: false, description: 'arc|path、弧顶高度比例、弯曲程度、采样段数' },
@@ -782,6 +822,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'onClick / onMouseOver / onMouseOut / onMouseMove', type: '(e: VisualPickEvent) => void', required: false, description: '图层拾取事件' },
   ],
   'track-line': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,
     { name: 'strokeColor / strokeWeight / passedColor / upcomingColor', type: 'string / number', required: false, description: '主线样式、已走过 / 未走过路段颜色' },
     { name: 'duration / speedMode / timestampKey', type: 'unknown', required: false, description: '播放总时长（默认 60s）、按时间戳变速、时间戳字段名（默认 time）' },
@@ -797,6 +838,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'ref.setOptions', type: '(opts) => void', required: false, description: '运行时修改样式/选项' },
   ],
   'threejs-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     { name: 'alpha / antialias / animation', type: 'boolean', required: false, description: 'WebGLRenderer 参数与逐帧重绘；alpha/antialias/animation/minZoom/maxZoom 变化会重建图层' },
     { name: 'renderStage', type: 'string', required: false, description: '渲染阶段（basemap|tilelayer|overlay|building|poi），走 setter 不重建' },
     ...layerCommon,
@@ -807,6 +849,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: '⚠️ 依赖', type: '—', required: false, description: '需宿主引入 three.js 并挂到 window.THREE；组件不 import、不声明依赖' },
   ],
   'deckgl-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     { name: 'data', type: 'Record<string, unknown>', required: false, description: 'deck props 对象（常用 { layers }）；变化时调用 setProps（不重建 Deck）' },
     { name: 'deckProps', type: 'Record<string, unknown>', required: false, description: '额外 deck 构造配置（views / effects / controller / useDevicePixels 等）' },
     { name: 'animation / renderStage', type: 'unknown', required: false, description: '逐帧重绘与渲染阶段（构造期）' },
@@ -817,6 +860,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: '⚠️ 依赖 / 显隐', type: '—', required: false, description: '需宿主挂 window.deck（含 deck.Deck）；显示/隐藏请用 visible，不要在 finalize 后重建 Deck（deck.gl 8.x 限制）' },
   ],
   'webgl-custom-layer': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     { name: 'vertexShader / fragmentShader', type: 'string', required: false, description: '顶点 / 片元着色器源码' },
     { name: 'attributes / vertices / indices', type: 'unknown', required: false, description: '声明式顶点属性、顶点缓冲、索引' },
     { name: 'uniforms / textures / draw / renderState', type: 'unknown', required: false, description: '声明式 uniform、纹理、绘制指令与渲染状态' },
@@ -988,6 +1032,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     ...routeReturn,
   ],
   'e-bike-route': [
+    { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+ 可用（与 useRidingRoute 同构）' },
     { name: '💡 说明', type: '—', required: false, description: '4.0+ 电动车路线，与 useRidingRoute 同构（SDK 请求走 qt=drct_riding，riding_type=1）。不支持 policy / alternatives' },
     ...routeCommon,
     ...routeReturn,

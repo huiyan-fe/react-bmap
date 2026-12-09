@@ -1,6 +1,7 @@
 /** PointLayer 测试页 — v4+ 点图层（形状 / 图标）。 */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Map, PointLayer, useCapabilities } from '@baidumap/react-bmap';
+import type { LayerEditingId, VisualLayerRef } from '@baidumap/react-bmap';
 import { BEIJING } from '../../TestProvider';
 import { randomPointsData, useEventLog, LogPanel } from './visualDemoUtils';
 
@@ -19,9 +20,24 @@ export function PointLayerPage() {
   const [strokeColor, setStrokeColor] = useState('#ffffff');
   const [strokeWeight, setStrokeWeight] = useState(2);
   const [isFlat, setIsFlat] = useState(false);
+  // 要素编辑
+  const [editOnClick, setEditOnClick] = useState(true);
+  const [editingId, setEditingId] = useState<LayerEditingId | null>(null);
+  const editingStyle = { fillColor: '#ff7a00', strokeColor: '#ffffff', strokeWeight: 2 };
+  const layerRef = useRef<VisualLayerRef>(null);
   const events = useEventLog();
 
-  const regenerate = (n = count) => { setCount(n); setData(randomPointsData(n, false)); events.push(`重新生成 ${n} 个点`); };
+  const regenerate = (n = count) => { setCount(n); setData(randomPointsData(n, false)); setEditingId(null); events.push(`重新生成 ${n} 个点`); };
+  const startFirstEdit = () => {
+    const id = (data.features[0]?.properties as any)?.id ?? 0;
+    setEditingId(id);
+    events.push(`进入编辑：editingId=${JSON.stringify(id)}`);
+  };
+  const endEdit = () => { setEditingId(null); events.push('结束编辑'); };
+  const readEditedData = () => {
+    const d = layerRef.current?.getData() as any;
+    events.push(`getData() 编辑后要素数=${d?.features?.length ?? 0}`);
+  };
 
   return (
     <div className="test-page">
@@ -29,6 +45,7 @@ export function PointLayerPage() {
         <Map defaultCenter={BEIJING} defaultZoom={12} style={{ height: '100%' }}>
           {supported && (
             <PointLayer
+              ref={layerRef}
               data={data as any}
               shape={shape}
               size={size}
@@ -37,7 +54,18 @@ export function PointLayerPage() {
               strokeColor={strokeColor}
               strokeWeight={strokeWeight}
               isFlat={isFlat}
-              onClick={(e: any) => events.push(`click ${e?.value?.properties?.name ?? ''}`)}
+              editingId={editingId}
+              editingStyle={editingStyle}
+              onEditStart={(e: any) => events.push(`editstart ${JSON.stringify(e?.value ?? e)}`)}
+              onEditEnd={(e: any) => events.push(`editend ${JSON.stringify(e?.value ?? e)}`)}
+              onVertexDel={(e: any) => events.push(`vertexdel ${JSON.stringify(e?.value ?? e)}`)}
+              onClick={(e: any) => {
+                events.push(`click ${e?.value?.properties?.name ?? ''}`);
+                if (editOnClick) {
+                  setEditingId((e?.value as LayerEditingId) ?? null);
+                  events.push('点击进入编辑');
+                }
+              }}
               onMouseOver={(e: any) => events.push(`mouseover ${e?.value?.properties?.name ?? ''}`)}
               onMouseOut={() => events.push('mouseout')}
               onMouseMove={(e: any) => events.push(`mousemove ${e?.value?.properties?.id ?? ''}`)}
@@ -77,6 +105,18 @@ export function PointLayerPage() {
           <label>描边色 <input type="color" value={strokeColor} onChange={e => setStrokeColor(e.target.value)} /></label><br />
           <label>strokeWeight {strokeWeight} <input type="range" min={0} max={6} value={strokeWeight} onChange={e => setStrokeWeight(+e.target.value)} /></label><br />
           <label><input type="checkbox" checked={isFlat} onChange={e => setIsFlat(e.target.checked)} /> isFlat（贴合地面）</label>
+        </section>
+        <section>
+          <h3>要素编辑</h3>
+          <div className="btn-group" style={{ flexWrap: 'wrap' }}>
+            <button style={{ fontSize: 11 }} onClick={startFirstEdit}>编辑首个要素</button>
+            <button style={{ fontSize: 11 }} onClick={endEdit}>结束编辑</button>
+            <button style={{ fontSize: 11 }} onClick={readEditedData}>读取编辑后数据</button>
+          </div>
+          <label style={{ display: 'block', marginTop: 4 }}>
+            <input type="checkbox" checked={editOnClick} onChange={(e) => setEditOnClick(e.target.checked)} /> 点击要素进入编辑
+          </label>
+          <p className="muted small">当前 editingId：{JSON.stringify(editingId)}。拖动点改位置、右键删点；editend 前改动写回 getData()。</p>
         </section>
         <section>
           <h3>代码示例</h3>

@@ -1,6 +1,7 @@
 /** PolylineLayer 测试页 — v4+ 折线图层。 */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Map, PolylineLayer, useCapabilities } from '@baidumap/react-bmap';
+import type { LayerEditingId, VisualLayerRef } from '@baidumap/react-bmap';
 import { BEIJING } from '../../TestProvider';
 import { randomLinesData, useEventLog, LogPanel } from './visualDemoUtils';
 
@@ -17,9 +18,24 @@ export function PolylineLayerPage() {
   const [strokeStyle, setStrokeStyle] = useState<'solid' | 'dashed' | 'dotted'>('solid');
   const [lineCap, setLineCap] = useState<'butt' | 'round' | 'square'>('round');
   const [lineJoin, setLineJoin] = useState<'miter' | 'bevel' | 'round'>('round');
+  // 要素编辑
+  const [editOnClick, setEditOnClick] = useState(true);
+  const [editingId, setEditingId] = useState<LayerEditingId | null>(null);
+  const editingStyle = { strokeColor: '#ff7a00', strokeWeight: 8 };
+  const layerRef = useRef<VisualLayerRef>(null);
   const events = useEventLog();
 
-  const regenerate = (n = count) => { setCount(n); setData(randomLinesData(n)); events.push(`重新生成 ${n} 条线`); };
+  const regenerate = (n = count) => { setCount(n); setData(randomLinesData(n)); setEditingId(null); events.push(`重新生成 ${n} 条线`); };
+  const startFirstEdit = () => {
+    const id = (data.features[0]?.properties as any)?.id ?? 0;
+    setEditingId(id);
+    events.push(`进入编辑：editingId=${JSON.stringify(id)}`);
+  };
+  const endEdit = () => { setEditingId(null); events.push('结束编辑'); };
+  const readEditedData = () => {
+    const d = layerRef.current?.getData() as any;
+    events.push(`getData() 编辑后要素数=${d?.features?.length ?? 0}`);
+  };
 
   return (
     <div className="test-page">
@@ -27,6 +43,7 @@ export function PolylineLayerPage() {
         <Map defaultCenter={BEIJING} defaultZoom={12} style={{ height: '100%' }}>
           {supported && (
             <PolylineLayer
+              ref={layerRef}
               data={data as any}
               strokeColor={strokeColor}
               strokeWeight={strokeWeight}
@@ -35,7 +52,18 @@ export function PolylineLayerPage() {
               dashArray={strokeStyle === 'dashed' ? [10, 5] : undefined}
               strokeLineCap={lineCap}
               strokeLineJoin={lineJoin}
-              onClick={(e: any) => events.push(`click ${e?.value?.properties?.name ?? ''}`)}
+              editingId={editingId}
+              editingStyle={editingStyle}
+              onEditStart={(e: any) => events.push(`editstart ${JSON.stringify(e?.value ?? e)}`)}
+              onEditEnd={(e: any) => events.push(`editend ${JSON.stringify(e?.value ?? e)}`)}
+              onVertexDel={(e: any) => events.push(`vertexdel ${JSON.stringify(e?.value ?? e)}`)}
+              onClick={(e: any) => {
+                events.push(`click ${e?.value?.properties?.name ?? ''}`);
+                if (editOnClick) {
+                  setEditingId((e?.value as LayerEditingId) ?? null);
+                  events.push('点击进入编辑');
+                }
+              }}
               onMouseOver={(e: any) => events.push(`mouseover ${e?.value?.properties?.name ?? ''}`)}
               onMouseOut={() => events.push('mouseout')}
               onMouseMove={() => events.push('mousemove')}
@@ -78,6 +106,18 @@ export function PolylineLayerPage() {
           <div className="btn-group" style={{ marginTop: 4 }}>
             {(['miter', 'bevel', 'round'] as const).map(s => <button key={s} style={{ fontSize: 11 }} className={lineJoin === s ? 'active' : ''} onClick={() => setLineJoin(s)}>join:{s}</button>)}
           </div>
+        </section>
+        <section>
+          <h3>要素编辑</h3>
+          <div className="btn-group" style={{ flexWrap: 'wrap' }}>
+            <button style={{ fontSize: 11 }} onClick={startFirstEdit}>编辑首个要素</button>
+            <button style={{ fontSize: 11 }} onClick={endEdit}>结束编辑</button>
+            <button style={{ fontSize: 11 }} onClick={readEditedData}>读取编辑后数据</button>
+          </div>
+          <label style={{ display: 'block', marginTop: 4 }}>
+            <input type="checkbox" checked={editOnClick} onChange={(e) => setEditOnClick(e.target.checked)} /> 点击要素进入编辑
+          </label>
+          <p className="muted small">当前 editingId：{JSON.stringify(editingId)}。拖动顶点改线形、右键删点；editend 前改动写回 getData()。</p>
         </section>
         <section>
           <h3>代码示例</h3>

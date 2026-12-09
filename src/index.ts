@@ -152,6 +152,7 @@ export type {
   LineLayerProps, PixelLayerProps, BaiduLayerProps, ThreeLayerProps,
   HeatmapLayerProps, ClusterLayerProps, PointLayerProps, PolylineLayerProps,
   PolygonLayerProps, TextLayerProps, BarLayerProps, FlyLineLayerProps,
+  VisualLayerRef, VisualLayerEditingProps, LayerEditingId,
   TrackLineProps, TrackLineRef,
   ThreejsLayerProps, ThreejsLayerRef, DeckglLayerProps, DeckglLayerRef,
   WebGLCustomLayerProps, WebGLCustomLayerRef,

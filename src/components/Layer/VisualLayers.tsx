@@ -5,8 +5,9 @@
  * - data 变化 → raw.setData()
  * - 事件：click / mouseover / mouseout（部分图层带 mousemove / change）
  */
-import { createVisualLayer } from './visualLayer';
-import type { VisualLayerBaseProps } from './visualLayer';
+import { createVisualLayer, VISUAL_LAYER_EDITING_EVENTS } from './visualLayer';
+import type { VisualLayerBaseProps, VisualLayerEditingProps } from './visualLayer';
+export type { VisualLayerRef, VisualLayerEditingProps, LayerEditingId } from './visualLayer';
 import type { VisualPickEvent } from '../../types/events';
 
 /** 可视化图层通用拾取事件回调 */
@@ -161,7 +162,7 @@ export interface PointLayerOptions {
   /** 数据可视化图层的中心参考点（渲染坐标基准），缺省用地图中心 */
   referCenter?: unknown;
 }
-export interface PointLayerProps extends PointLayerOptions, VisualLayerBaseProps, VisualLayerEvents {}
+export interface PointLayerProps extends PointLayerOptions, VisualLayerBaseProps, VisualLayerEvents, VisualLayerEditingProps {}
 
 const POINT_KEYS = [
   'shape', 'size', 'icon', 'iconSize', 'fillColor', 'fillOpacity', 'strokeColor', 'strokeWeight',
@@ -178,7 +179,9 @@ export const PointLayer = createVisualLayer<PointLayerProps>({
     { sdk: 'mouseover', prop: 'onMouseOver' },
     { sdk: 'mouseout', prop: 'onMouseOut' },
     { sdk: 'mousemove', prop: 'onMouseMove' },
+    ...VISUAL_LAYER_EDITING_EVENTS,
   ],
+  editing: true,
 });
 
 // ─── PolylineLayer ───
@@ -218,7 +221,7 @@ export interface PolylineLayerOptions {
   /** 数据可视化图层的中心参考点（渲染坐标基准），缺省用地图中心 */
   referCenter?: unknown;
 }
-export interface PolylineLayerProps extends PolylineLayerOptions, VisualLayerBaseProps, VisualLayerEvents {}
+export interface PolylineLayerProps extends PolylineLayerOptions, VisualLayerBaseProps, VisualLayerEvents, VisualLayerEditingProps {}
 
 const POLYLINE_KEYS = [
   'strokeColor', 'strokeWeight', 'strokeOpacity', 'strokeLineJoin', 'strokeLineCap', 'strokeStyle',
@@ -236,7 +239,9 @@ export const PolylineLayer = createVisualLayer<PolylineLayerProps>({
     { sdk: 'mouseover', prop: 'onMouseOver' },
     { sdk: 'mouseout', prop: 'onMouseOut' },
     { sdk: 'mousemove', prop: 'onMouseMove' },
+    ...VISUAL_LAYER_EDITING_EVENTS,
   ],
+  editing: true,
 });
 
 // ─── PolygonLayer ───
@@ -266,7 +271,7 @@ export interface PolygonLayerOptions {
   /** 数据可视化图层的中心参考点（渲染坐标基准），缺省用地图中心 */
   referCenter?: unknown;
 }
-export interface PolygonLayerProps extends PolygonLayerOptions, VisualLayerBaseProps, VisualLayerEvents {}
+export interface PolygonLayerProps extends PolygonLayerOptions, VisualLayerBaseProps, VisualLayerEvents, VisualLayerEditingProps {}
 
 const POLYGON_KEYS = [
   'fillColor', 'fillOpacity', 'strokeColor', 'strokeWeight', 'strokeOpacity',
@@ -283,7 +288,9 @@ export const PolygonLayer = createVisualLayer<PolygonLayerProps>({
     { sdk: 'mouseover', prop: 'onMouseOver' },
     { sdk: 'mouseout', prop: 'onMouseOut' },
     { sdk: 'mousemove', prop: 'onMouseMove' },
+    ...VISUAL_LAYER_EDITING_EVENTS,
   ],
+  editing: true,
 });
 
 // ─── TextLayer ───
@@ -350,6 +357,8 @@ export const TextLayer = createVisualLayer<TextLayerProps>({
   displayName: 'TextLayer',
   factory: (d, opts) => d.createTextLayer(opts),
   optionKeys: TEXT_KEYS,
+  // 先 setData 再挂载：挂载时创建文字纹理图集，反序会多一次图集重建、描边出现暗边
+  setDataBeforeAdd: true,
   events: [
     { sdk: 'click', prop: 'onClick' },
     { sdk: 'mouseover', prop: 'onMouseOver' },

@@ -265,6 +265,7 @@ export type {
   TextLayerProps, TextLayerOptions,
   BarLayerProps, BarLayerOptions,
   FlyLineLayerProps, FlyLineLayerOptions,
+  VisualLayerRef, VisualLayerEditingProps, LayerEditingId,
 } from './VisualLayers';
 
 // TrackLine — 手写组件（带命令式播放控制 ref），见 TrackLine.tsx
