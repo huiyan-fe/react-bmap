@@ -7,6 +7,8 @@ import { MapRefImpl } from './MapRef';
 import type { MapRef } from './MapRef';
 import { useLatest } from '../../utils/useLatest';
 import { pointEquals } from '../../utils/pointEquals';
+import { shallowEqual } from '../../utils/shallowEqual';
+import { normalizeDisplayOptions } from '../../utils/displayOptions';
 import { tryGetSDK } from '../../utils/sdk';
 import { buildMaskPath, maskOptionsOf } from '../Overlay/maskPath';
 import type { MapMaskSpec } from '../Overlay/maskPath';
@@ -211,6 +213,11 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
   const skipInitialDisplayOptionsRef = useRef(false);
   const skipInitialMapStyleRef = useRef(false);
   const skipInitialMapStyleV2Ref = useRef(false);
+  // 上次已下发的值：内联对象每次 render 都是新引用，用浅比较拦住「内容没变」的重复下发。
+  // SDK 的 setMapStyle / setDisplayOptions 都要重建渲染资源，重复调用代价很高。
+  const lastDisplayOptionsRef = useRef<DisplayOptions | undefined>(undefined);
+  const lastMapStyleRef = useRef<unknown>(undefined);
+  const lastMapStyleV2Ref = useRef<unknown>(undefined);
 
   // 把 ref 同步为最新 MapRefImpl（支持 ref 对象与 callback ref）
   useEffect(() => {
@@ -272,6 +279,11 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
     // 的闪烁。mapStyleV2 优先于 mapStyle（与下面运行时切换 effect 的优先级一致）。
     const initialStyle = mapStyleV2 ?? mapStyle;
     if (initialStyle !== undefined) initial.style = initialStyle;
+    // 显示元素配置随构造选项下发（MapOptions.displayOptions）：若等 createMap 之后再
+    // setDisplayOptions，SDK 已经用默认配置渲染过首帧，会看到「先出 POI/建筑、再隐藏」的闪烁。
+    if (displayOptions !== undefined) {
+      initial.displayOptions = normalizeDisplayOptions(displayOptions);
+    }
     // 首帧样式已随构造选项下发，运行时 effect 首次挂载时跳过
     skipInitialMapStyleRef.current = initialStyle !== undefined;
     skipInitialMapStyleV2Ref.current = mapStyleV2 !== undefined;
@@ -320,13 +332,8 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
       } catch { /* v3 不支持 */ }
     }
 
-    // 显示元素配置（displayOptions）：首帧同步应用，避免「先渲染出 POI/建筑、再隐藏」的闪烁。
-    // 与 mapType/customArea 同理——在 centerAndZoom 之后、tilesloaded 暴露 map 之前尽早下发，
-    // 让首批瓦片就按目标显示配置渲染（如 poi:false 首帧即不出 POI）。后续变化由下方运行时 effect 处理。
-    if (displayOptions !== undefined) {
-      try { driver.setDisplayOptions(handle, displayOptions); } catch { /* v3 不支持 */ }
-    }
-    // 首帧显示配置已在创建阶段应用，运行时 effect 首次挂载时跳过
+    // 显示元素配置（displayOptions）已随构造选项下发，这里只记录「首帧已应用」，
+    // 让运行时 effect 首次挂载时跳过；后续变化仍由 effect 走 setDisplayOptions。
     skipInitialDisplayOptionsRef.current = displayOptions !== undefined;
 
     // 区域掩膜（mask）：首帧同步应用——和 mapType/customArea 一样，在首帧瓦片画出来之前就 addOverlay，
@@ -530,20 +537,50 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
   // ─── 显示元素配置 ───
   useLayoutEffect(() => {
     if (!map || !driver || displayOptions === undefined) return;
-    if (skipInitialDisplayOptionsRef.current) { skipInitialDisplayOptionsRef.current = false; return; }
+    if (skipInitialDisplayOptionsRef.current) {
+      skipInitialDisplayOptionsRef.current = false;
+      lastDisplayOptionsRef.current = displayOptions;
+      return;
+    }
+    // 内联对象每次 render 都是新引用：内容没变就不再重复 setDisplayOptions
+    if (shallowEqual(displayOptions, lastDisplayOptionsRef.current)) {
+      lastDisplayOptionsRef.current = displayOptions;
+      return;
+    }
+    lastDisplayOptionsRef.current = displayOptions;
     try { driver.setDisplayOptions(map, displayOptions); } catch { /* v3 不支持 */ }
   }, [map, driver, displayOptions]);
 
   // ─── 样式 ───
   useEffect(() => {
     if (!map || !driver || mapStyle === undefined) return;
-    if (skipInitialMapStyleRef.current) { skipInitialMapStyleRef.current = false; return; }
+    if (skipInitialMapStyleRef.current) {
+      skipInitialMapStyleRef.current = false;
+      lastMapStyleRef.current = mapStyle;
+      return;
+    }
+    // 内联对象每次 render 都是新引用：内容没变就不再重复 setMapStyle
+    if (shallowEqual(mapStyle, lastMapStyleRef.current)) {
+      lastMapStyleRef.current = mapStyle;
+      return;
+    }
+    lastMapStyleRef.current = mapStyle;
     driver.setMapStyle(map, mapStyle);
   }, [map, driver, mapStyle]);
 
   useEffect(() => {
     if (!map || !driver || mapStyleV2 === undefined) return;
-    if (skipInitialMapStyleV2Ref.current) { skipInitialMapStyleV2Ref.current = false; return; }
+    if (skipInitialMapStyleV2Ref.current) {
+      skipInitialMapStyleV2Ref.current = false;
+      lastMapStyleV2Ref.current = mapStyleV2;
+      return;
+    }
+    // 同 mapStyle：内联对象按浅比较去重
+    if (shallowEqual(mapStyleV2, lastMapStyleV2Ref.current)) {
+      lastMapStyleV2Ref.current = mapStyleV2;
+      return;
+    }
+    lastMapStyleV2Ref.current = mapStyleV2;
     driver.setMapStyleV2(map, mapStyleV2);
   }, [map, driver, mapStyleV2]);
 

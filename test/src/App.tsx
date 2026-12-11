@@ -9,6 +9,7 @@ import './style.css';
 // 框架 & 基础
 import { CapabilitiesPage } from './pages/CapabilitiesPage';
 import { MapTestPage } from './pages/MapTestPage';
+import { MapStyleDedupPage } from './pages/MapStyleDedupPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 // 覆盖物
@@ -32,6 +33,7 @@ import { PlaceDetailPanelPage } from './pages/PlaceDetailPanelPage';
 const PAGE_MAP: Record<string, React.ComponentType> = {
   capabilities: CapabilitiesPage,
   map: MapTestPage,
+  'map-style-dedup': MapStyleDedupPage,
   // 覆盖物
   marker: OverlayPages.MarkerPage,
   'place-detail-overlay': OverlayPages.PlaceDetailPage,

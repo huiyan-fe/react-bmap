@@ -203,7 +203,7 @@ describe('Map 编排', () => {
     expect(listenersAfter).toBe(0);
   });
 
-  it('displayOptions：首帧同步下发（tilesloaded 之前即调用，避免先渲染出 POI 再隐藏）', () => {
+  it('displayOptions：首帧随构造选项下发（避免先渲染出 POI 再隐藏）', () => {
     const driver = makeFakeDriver({ loaded: true });
     renderInBMapContext(
       <Map defaultCenter={{ lng: 116, lat: 39 }} displayOptions={{ poi: false }}>
@@ -211,8 +211,11 @@ describe('Map 编排', () => {
       </Map>,
       { driver },
     );
-    // 注意：尚未 emit tilesloaded，构造阶段（centerAndZoom 后、map 暴露前）就应已下发
-    expect(driver.setDisplayOptions).toHaveBeenCalledWith(expect.anything(), { poi: false });
+    // createMap 的 options 里应带归一化后的 displayOptions（poi:false → poiText/poiIcon=false）
+    const createOpts = (driver.createMap as ReturnType<typeof vi.fn>).mock.calls[0][1] as Record<string, any>;
+    expect(createOpts.displayOptions).toEqual({ poi: false, poiText: false, poiIcon: false });
+    // 构造期已经下发，运行时不再重复调用
+    expect(driver.setDisplayOptions).not.toHaveBeenCalled();
   });
 
   it('displayOptions：受控更新调 setDisplayOptions', () => {
@@ -224,13 +227,75 @@ describe('Map 编排', () => {
       { driver },
     );
     act(() => { driver.__emit('tilesloaded'); });
-    expect(driver.setDisplayOptions).toHaveBeenCalledWith(expect.anything(), { poi: false });
+    expect(driver.setDisplayOptions).not.toHaveBeenCalled();
     rerender(
       <Map defaultCenter={{ lng: 116, lat: 39 }} displayOptions={{ poi: true, building: false }}>
         <div>c</div>
       </Map>,
     );
     expect(driver.setDisplayOptions).toHaveBeenCalledWith(expect.anything(), { poi: true, building: false });
+  });
+
+  it('mapStyle：内容相同的内联对象不重复 setMapStyle，内容变化才下发', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const styleJson = [{ featureType: 'land', elementType: 'geometry', stylers: { color: '#eef5ff' } }];
+    const renderMap = (style: unknown) => (
+      <Map defaultCenter={{ lng: 116, lat: 39 }} mapStyle={style}>
+        <div>c</div>
+      </Map>
+    );
+    const { rerender } = renderInBMapContext(renderMap({ styleJson }), { driver });
+    act(() => { driver.__emit('tilesloaded'); });
+    (driver.setMapStyle as ReturnType<typeof vi.fn>).mockClear();
+
+    // 内联对象每次都是新引用，但内容一致 → 不应重复下发
+    rerender(renderMap({ styleJson }));
+    rerender(renderMap({ styleJson }));
+    expect(driver.setMapStyle).not.toHaveBeenCalled();
+
+    // 内容真的变了 → 下发一次
+    rerender(renderMap({ styleJson: [...styleJson, { featureType: 'water', stylers: { color: '#cfe8ff' } }] }));
+    expect(driver.setMapStyle).toHaveBeenCalledTimes(1);
+  });
+
+  it('mapStyleV2：内容相同的内联对象不重复下发', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const renderMap = (style: unknown) => (
+      <Map defaultCenter={{ lng: 116, lat: 39 }} mapStyleV2={style}>
+        <div>c</div>
+      </Map>
+    );
+    const { rerender } = renderInBMapContext(renderMap({ styleId: 'abc' }), { driver });
+    act(() => { driver.__emit('tilesloaded'); });
+    (driver.setMapStyleV2 as ReturnType<typeof vi.fn>).mockClear();
+
+    rerender(renderMap({ styleId: 'abc' }));
+    expect(driver.setMapStyleV2).not.toHaveBeenCalled();
+    rerender(renderMap({ styleId: 'def' }));
+    expect(driver.setMapStyleV2).toHaveBeenCalledTimes(1);
+  });
+
+  it('displayOptions：内容相同的内联对象不重复 setDisplayOptions', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const renderMap = () => (
+      <Map defaultCenter={{ lng: 116, lat: 39 }} displayOptions={{ poi: false, building: false }}>
+        <div>c</div>
+      </Map>
+    );
+    const { rerender } = renderInBMapContext(renderMap(), { driver });
+    act(() => { driver.__emit('tilesloaded'); });
+    (driver.setDisplayOptions as ReturnType<typeof vi.fn>).mockClear();
+
+    rerender(renderMap());
+    rerender(renderMap());
+    expect(driver.setDisplayOptions).not.toHaveBeenCalled();
+
+    rerender(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} displayOptions={{ poi: true, building: false }}>
+        <div>c</div>
+      </Map>,
+    );
+    expect(driver.setDisplayOptions).toHaveBeenCalledTimes(1);
   });
 
   it('bounds：受控更新调 restrictBounds', () => {

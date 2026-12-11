@@ -17,6 +17,8 @@ import { unwrapHandle } from '../utils/handle';
 import { reportCallFailure, reportUnsupported, unsupportedValue } from './unsupported';
 import { debugWarn } from '../utils/debugWarn';
 import { pointToPlain } from '../utils/pointEquals';
+import { normalizeDisplayOptions } from '../utils/displayOptions';
+import type { DisplayOptions } from '../types/core';
 
 // ─────────────── Handle 工厂 ───────────────
 const mapHandle = (raw: unknown): MapHandle => ({ __brand: 'MapHandle', raw });
@@ -528,7 +530,11 @@ export function createV4Driver(
     zoomTo: (map, level, point) => callRaw('Map.zoomTo', () => { const m = rawMap(map); if (point) m.zoomTo?.(level, toRawPixel(rawSDK, point as Pixel)); else m.zoomTo?.(level); }),
 
     // ─────────────── 6. 显示配置 ───────────────
-    setDisplayOptions: (map, o) => callRaw('Map.setDisplayOptions', () => rawMap(map).setDisplayOptions(o)),
+    // SDK 4.0 的 setDisplayOptions 运行时只认 poiText / poiIcon：单独传 poi 不会生效，
+    // 且这两个开关会保留上一次的值——统一走 normalizeDisplayOptions 归一化。
+    setDisplayOptions: (map, o) => callRaw('Map.setDisplayOptions', () => {
+      rawMap(map).setDisplayOptions(normalizeDisplayOptions(o as DisplayOptions));
+    }),
     setOptions: (map, o) => callRaw('Map.setOptions', () => rawMap(map).setOptions(o)),
 
     // ─────────────── 7. 容器信息 ───────────────

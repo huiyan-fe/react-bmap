@@ -11,6 +11,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.1.2',
+    date: '2026-12-11',
+    changes: [
+      'fix(Map)：displayOptions 随地图构造选项下发，修复进入页面时先显示 POI/建筑再隐藏的闪烁；poi 开关自动同步 poiText/poiIcon（SDK 运行时只认这两项）',
+      'perf(Map)：mapStyle / mapStyleV2 / displayOptions 改为浅比较去重，内联对象在 re-render 时不再重复调用 setMapStyle / setDisplayOptions',
+      'test：新增「Map 样式去重（性能）」测试页与 v4Driver displayOptions 归一化单测',
+    ],
+  },
+  {
     version: '2.1.1',
     date: '2026-12-09',
     changes: [
