@@ -13,6 +13,7 @@ export const PAGES: TestPage[] = [
   // 基础
   { id: 'map', name: 'Map（全量）', category: '基础', ready: true },
   { id: 'map-style-dedup', name: 'Map 样式去重（性能）', category: '基础', ready: true },
+  { id: 'map-custom-area', name: 'Map customArea（首帧）', category: '基础', ready: true },
   // 覆盖物（18 个独立页）
   { id: 'marker', name: 'Marker', category: O, ready: true },
   { id: 'place-detail-overlay', name: 'PlaceDetail（Overlay）', category: O, ready: true },

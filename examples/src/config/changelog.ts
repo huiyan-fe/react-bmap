@@ -11,6 +11,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.1.3',
+    date: '2026-12-14',
+    changes: [
+      'fix(Map)：customArea 在构造期已应用后，运行时 effect 首帧不再重复 setMapStyle + setCustomArea，修复进入页面时区域个性化样式「闪一下」的问题',
+    ],
+  },
+  {
     version: '2.1.2',
     date: '2026-12-11',
     changes: [

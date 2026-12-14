@@ -10,6 +10,7 @@ import './style.css';
 import { CapabilitiesPage } from './pages/CapabilitiesPage';
 import { MapTestPage } from './pages/MapTestPage';
 import { MapStyleDedupPage } from './pages/MapStyleDedupPage';
+import { MapCustomAreaPage } from './pages/MapCustomAreaPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 // 覆盖物
@@ -34,6 +35,7 @@ const PAGE_MAP: Record<string, React.ComponentType> = {
   capabilities: CapabilitiesPage,
   map: MapTestPage,
   'map-style-dedup': MapStyleDedupPage,
+  'map-custom-area': MapCustomAreaPage,
   // 覆盖物
   marker: OverlayPages.MarkerPage,
   'place-detail-overlay': OverlayPages.PlaceDetailPage,

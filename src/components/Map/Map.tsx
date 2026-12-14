@@ -329,7 +329,12 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
       try {
         driver.setMapStyle(handle, customArea.globalStyle ?? { styleJson: [] });
         driver.setCustomArea(handle, { area: customArea.area, style: customArea.style });
+        lastCustomAreaRef.current = customArea.area;
+        lastCustomAreaKeyRef.current = customAreaKey;
       } catch { /* v3 不支持 */ }
+    } else {
+      // 没有区域时也记录 key，让运行时 effect 首帧跳过，避免重复下发
+      lastCustomAreaKeyRef.current = customArea === false ? 'false' : '';
     }
 
     // 显示元素配置（displayOptions）已随构造选项下发，这里只记录「首帧已应用」，
@@ -589,22 +594,30 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
   // SDK 没有官方「清除」API：customArea 从对象切到 false 时，对上一次的区域重新下发**空样式**
   // （styleJson: []），让区域内建筑恢复默认渲染，达到"取消个性化"的效果。
   const lastCustomAreaRef = useRef<Point[] | null>(null);
+  // 构造阶段已应用的 customArea 签名：运行时 effect 首帧据此跳过，避免 createMap 后又重复
+  // setMapStyle + setCustomArea 触发一次样式重建（表现为进入页面闪一下）
+  const lastCustomAreaKeyRef = useRef<string | null>(null);
   const customAreaKey = useMemo(
     () => (customArea ? JSON.stringify(customArea) : customArea === false ? 'false' : ''),
     [customArea],
   );
   useEffect(() => {
     if (!map || !driver) return;
+    if (lastCustomAreaKeyRef.current === customAreaKey) return;
     if (customArea) {
       try {
         driver.setMapStyle(map, customArea.globalStyle ?? { styleJson: [] });
         driver.setCustomArea(map, { area: customArea.area, style: customArea.style });
         lastCustomAreaRef.current = customArea.area;
+        lastCustomAreaKeyRef.current = customAreaKey;
       } catch { /* v3 不支持 */ }
     } else if (customArea === false && lastCustomAreaRef.current) {
       try {
         driver.setCustomArea(map, { area: lastCustomAreaRef.current, style: { styleJson: [] } });
+        lastCustomAreaKeyRef.current = customAreaKey;
       } catch { /* v3 不支持 */ }
+    } else {
+      lastCustomAreaKeyRef.current = customAreaKey;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, customAreaKey]);

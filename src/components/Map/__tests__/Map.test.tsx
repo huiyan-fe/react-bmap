@@ -149,6 +149,25 @@ describe('Map 编排', () => {
     expect(driver.setCustomArea).toHaveBeenCalledWith(expect.anything(), { area, style });
   });
 
+  it('customArea：构造期已应用，tilesloaded 后不重复下发（避免再次重建样式闪烁）', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const area = [
+      { lng: 116.31, lat: 40.06 },
+      { lng: 116.32, lat: 40.05 },
+      { lng: 116.30, lat: 40.04 },
+    ];
+    const style = { styleJson: [{ featureType: 'building', elementType: 'geometry.topfill', stylers: { color: '#6dd5edcc' } }] };
+    renderInBMapContext(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} customArea={{ area, style }}>
+        <div>c</div>
+      </Map>,
+      { driver },
+    );
+    act(() => { driver.__emit('tilesloaded'); });
+    expect(driver.setCustomArea).toHaveBeenCalledTimes(1);
+    expect(driver.setMapStyle).toHaveBeenCalledTimes(1);
+  });
+
   it('customArea：切到 false 时对上次区域重发空样式以恢复默认', () => {
     const driver = makeFakeDriver({ loaded: true });
     const area = [
