@@ -36,15 +36,72 @@ export type CustomLayerProps = CustomLayerOptions;
 export type CanvasLayerProps = CanvasLayerOptions;
 
 // 组件
-export const TileLayer = createLayerComponent<TileLayerProps>({ displayName: 'TileLayer', factory: (d, p) => d.createTileLayer(p) });
-export const NormalLayer = createLayerComponent<NormalLayerProps>({ displayName: 'NormalLayer', factory: (d, p) => d.createNormalLayer(p) });
-export const GeoJSONLayer = createLayerComponent<GeoJSONLayerProps>({ displayName: 'GeoJSONLayer', factory: (d, p) => d.createGeoJSONLayer(p) });
-export const DistrictLayer = createLayerComponent<DistrictLayerProps>({ displayName: 'DistrictLayer', factory: (d, p) => d.createDistrictLayer(p), reuseHandle: true, deferMount: true });
+export const TileLayer = createLayerComponent<TileLayerProps>({
+  displayName: 'TileLayer',
+  factory: (d, p) => d.createTileLayer(p),
+  // SDK 只暴露 setZIndex；opacity/url 等没有 setter，变化时仍重建
+  setterProps: { zIndex: 'setZIndex' },
+});
+export const NormalLayer = createLayerComponent<NormalLayerProps>({
+  displayName: 'NormalLayer',
+  factory: (d, p) => d.createNormalLayer(p),
+  setterProps: {
+    visible: 'setVisible',
+    opacity: 'setOpacity',
+    zIndex: 'setZIndex',
+    minZoom: 'setMinZoom',
+    maxZoom: 'setMaxZoom',
+  },
+});
+export const GeoJSONLayer = createLayerComponent<GeoJSONLayerProps>({
+  displayName: 'GeoJSONLayer',
+  factory: (d, p) => d.createGeoJSONLayer(p),
+  // dataSource 走 setData；visible/level 走 setter；样式走「写回 raw + resetStyle」，
+  // 改数据/显隐/层级/样式都不再整层重建
+  dataProp: 'dataSource',
+  setterProps: { visible: 'setVisible', level: 'setLevel' },
+  styleProps: { props: ['markerStyle', 'polylineStyle', 'polygonStyle'] },
+});
+/**
+ * DistrictLayer 没有 setStyle。它内部用 _config 决定绘制颜色，并在数据回来时自建一个
+ * GeoJSONLayer（_layer）。样式变化时同步 _config（数据未回来时直接生效），再对已绘制
+ * 的多边形逐个 setOptions；fillColor 支持数组时按要素下标取色。
+ */
+function applyDistrictStyle(raw: any, values: Record<string, unknown>): boolean {
+  const config = raw?._config;
+  if (!config) return false;
+  Object.assign(config, values);
+  const overlays = raw?._layer?.overlayData;
+  if (Array.isArray(overlays)) {
+    for (let i = 0; i < overlays.length; i++) {
+      const opts: Record<string, unknown> = { ...values };
+      if (Array.isArray(values.fillColor)) opts.fillColor = values.fillColor[i] ?? values.fillColor[0];
+      overlays[i]?.setOptions?.(opts);
+    }
+  }
+  return true;
+}
+
+export const DistrictLayer = createLayerComponent<DistrictLayerProps>({
+  displayName: 'DistrictLayer',
+  factory: (d, p) => d.createDistrictLayer(p),
+  reuseHandle: true,
+  deferMount: true,
+  // 样式走 _config + 内部 overlay 更新；name/adcode/kind 没有 setter，仍然重建。
+  styleProps: {
+    props: ['strokeColor', 'strokeWeight', 'strokeOpacity', 'fillColor', 'fillOpacity'],
+    apply: applyDistrictStyle,
+  },
+});
 // TrafficLayer 是手写组件（支持 setColors / setEdge），见 TrafficLayer.tsx
 export { TrafficLayer } from './TrafficLayer';
 export type { TrafficLayerProps, TrafficLayerOptions } from './TrafficLayer';
 export const CustomLayer = createLayerComponent<CustomLayerProps>({ displayName: 'CustomLayer', factory: (d, p) => d.createCustomLayer(p) });
-export const CanvasLayer = createLayerComponent<CanvasLayerProps>({ displayName: 'CanvasLayer', factory: (d, p) => d.createCanvasLayer(p) });
+export const CanvasLayer = createLayerComponent<CanvasLayerProps>({
+  displayName: 'CanvasLayer',
+  factory: (d, p) => d.createCanvasLayer(p),
+  setterProps: { zIndex: 'setZIndex' },
+});
 
 // ─── 高级图层（4.0+） ───
 
@@ -164,6 +221,8 @@ export interface MVTLayerOptions {
   idProperty?: string;
   layers?: unknown[];
   style?: unknown;
+  /** 图层层级（运行时走 setZIndex；SDK 无 setter 的可见性/透明度需重建） */
+  zIndex?: number;
   onclick?: (e: unknown) => void;
   ondblclick?: (e: unknown) => void;
   onmousemove?: (e: unknown) => void;
@@ -184,13 +243,16 @@ export type MVTLayerProps = MVTLayerOptions;
 // PanoramaCoverageLayer — 全景覆盖图层
 export type PanoramaCoverageLayerProps = Record<string, never>;
 
-export const RasterTileLayer = createLayerComponent<RasterTileLayerProps>({ displayName: 'RasterTileLayer', factory: (d, p) => d.createRasterTileLayer(p) });
-export const WMSLayer = createLayerComponent<WMSLayerProps>({ displayName: 'WMSLayer', factory: (d, p) => d.createWMSLayer(p) });
-export const WMTSLayer = createLayerComponent<WMTSLayerProps>({ displayName: 'WMTSLayer', factory: (d, p) => d.createWMTSLayer(p) });
-export const XYZLayer = createLayerComponent<XYZLayerProps>({ displayName: 'XYZLayer', factory: (d, p) => d.createXYZLayer(p) });
+export const RasterTileLayer = createLayerComponent<RasterTileLayerProps>({ displayName: 'RasterTileLayer', factory: (d, p) => d.createRasterTileLayer(p), setterProps: { zIndex: 'setZIndex' } });
+export const WMSLayer = createLayerComponent<WMSLayerProps>({ displayName: 'WMSLayer', factory: (d, p) => d.createWMSLayer(p), setterProps: { zIndex: 'setZIndex' } });
+export const WMTSLayer = createLayerComponent<WMTSLayerProps>({ displayName: 'WMTSLayer', factory: (d, p) => d.createWMTSLayer(p), setterProps: { zIndex: 'setZIndex' } });
+export const XYZLayer = createLayerComponent<XYZLayerProps>({ displayName: 'XYZLayer', factory: (d, p) => d.createXYZLayer(p), setterProps: { zIndex: 'setZIndex' } });
 export const MVTLayer = createLayerComponent<MVTLayerProps>({
   displayName: 'MVTLayer',
   factory: (d, p) => d.createMVTLayer(p),
+  // style/zIndex 走实例 setter，不重建；tileUrlTemplate / minZoom / maxZoom /
+  // visible 没有 setter（MVTLayer 也没有 show/hide），变化时仍重建。
+  setterProps: { style: 'setStyle', zIndex: 'setZIndex' },
   events: [
     { sdk: 'click', prop: 'onclick' },
     { sdk: 'dblclick', prop: 'ondblclick' },
@@ -232,7 +294,11 @@ export interface PixelLayerOptions {
 export type PixelLayerProps = PixelLayerOptions;
 // v4 SDK 已废弃 addTileLayer/removeTileLayer（控制台会打 deprecated 警告），瓦片类图层
 // 统一走 addLayer/removeLayer；v3 下 driver.addLayer 会自己分派回 addTileLayer。
-export const PixelLayer = createLayerComponent<PixelLayerProps>({ displayName: 'PixelLayer', factory: (d, p) => d.createPixelLayer(p) });
+export const PixelLayer = createLayerComponent<PixelLayerProps>({
+  displayName: 'PixelLayer',
+  factory: (d, p) => d.createPixelLayer(p),
+  setterProps: { opacity: 'setOpacity', zIndex: 'setZIndex' },
+});
 
 // BaiduLayer — 百度图层
 export interface BaiduLayerOptions {
@@ -243,6 +309,7 @@ export interface BaiduLayerOptions {
   zIndex?: number;
 }
 export type BaiduLayerProps = BaiduLayerOptions;
+// 运行时只有 setData（组件没有 data prop），visible/opacity/zIndex 均无 setter → 选项变化只能重建
 export const BaiduLayer = createLayerComponent<BaiduLayerProps>({ displayName: 'BaiduLayer', factory: (d, p) => d.createBaiduLayer(p) });
 
 // ThreeLayer — 手写组件（ctorKey 只含 alpha/antialias，其余走 setter；带 ref 句柄），见 ThreeLayer.tsx

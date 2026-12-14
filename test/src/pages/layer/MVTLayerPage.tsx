@@ -13,8 +13,46 @@ export function MVTLayerPage() {
   const [url, setUrl] = useState('https://your-mvt-server/[z]/[x]/[y].pbf');
   const [minZoom, setMinZoom] = useState<number | undefined>(3);
   const [maxZoom, setMaxZoom] = useState<number | undefined>(18);
+  const [zIndex, setZIndex] = useState(3);
+  const [lineColor, setLineColor] = useState('#52c41a');
   const [eventLog, setEventLog] = useState<string[]>([]);
   const logRef = useRef<HTMLDivElement>(null);
+
+  // ─── 调用计数：验证 zIndex/style 不再触发重建 ───
+  const ZERO = { add: 0, remove: 0, setZIndex: 0, setStyle: 0 };
+  const countsRef = useRef({ ...ZERO });
+  const [counts, setCounts] = useState({ ...ZERO });
+  const wrappedRef = useRef(false);
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (wrappedRef.current) return;
+      const G = (globalThis as any).BMapGL || (globalThis as any).BMap;
+      const mapProto = G?.Map?.prototype;
+      const layerProto = G?.MVTLayer?.prototype;
+      if (!mapProto || !layerProto) return;
+      wrappedRef.current = true;
+      const wrap = (proto: any, name: string, key: keyof typeof ZERO) => {
+        const orig = proto[name];
+        if (typeof orig !== 'function') return;
+        proto[name] = function (...args: unknown[]) {
+          countsRef.current[key] += 1;
+          return orig.apply(this, args);
+        };
+      };
+      wrap(mapProto, 'addLayer', 'add');
+      wrap(mapProto, 'removeLayer', 'remove');
+      for (const name of ['setZIndex', 'setStyle'] as const) {
+        wrap(layerProto, name, name);
+      }
+      clearInterval(iv);
+    }, 20);
+    return () => clearInterval(iv);
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => setCounts({ ...countsRef.current }), 300);
+    return () => clearInterval(t);
+  }, []);
+  const resetCounts = () => { countsRef.current = { ...ZERO }; setCounts({ ...ZERO }); };
 
   useEffect(() => { if (logRef.current) logRef.current.scrollTop = 0; }, [eventLog]);
 
@@ -38,6 +76,8 @@ export function MVTLayerPage() {
               tileUrlTemplate={url}
               minZoom={minZoom}
               maxZoom={maxZoom}
+              zIndex={zIndex}
+              style={{ polyline: { strokeColor: lineColor, strokeWeight: 4 } }}
               onclick={onclick}
             />
           )}
@@ -79,14 +119,14 @@ export function MVTLayerPage() {
           <h3>显示</h3>
           <label className="checkbox-row">
             <input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)} />
-            显示图层（挂载 / 卸载）
+            显示图层（挂载 / 卸载；MVTLayer 没有 show/hide/setVisible）
           </label>
         </section>
 
         <section>
           <h3>tileUrlTemplate</h3>
           <textarea className="full-width" rows={2} value={url} onChange={e => setUrl(e.target.value)} />
-          <p className="muted small">MVT 瓦片 URL 模板，占位符 [z]/[x]/[y]。变化时重建图层。</p>
+          <p className="muted small">MVT 瓦片 URL 模板，占位符 [z]/[x]/[y]。SDK 没有 setter，变化时重建图层。</p>
         </section>
 
         <section>
@@ -99,6 +139,41 @@ export function MVTLayerPage() {
             maxZoom
             <input type="number" placeholder="18" value={maxZoom ?? ''} onChange={e => setMaxZoom(e.target.value === '' ? undefined : Number(e.target.value))} />
           </label>
+          <p className="muted small">SDK 没有 setter，变化时重建图层。</p>
+        </section>
+
+        <section>
+          <h3>zIndex / style</h3>
+          <label className="checkbox-row">
+            zIndex
+            <input type="number" value={zIndex} onChange={e => setZIndex(Number(e.target.value))} />
+          </label>
+          <div className="btn-group" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+            {['#1890ff', '#52c41a', '#fa8c16', '#ff4d4f', '#722ed1'].map(c => (
+              <button key={c} className={lineColor === c ? 'active' : ''} style={{ fontSize: 10, background: c, color: '#fff' }} onClick={() => setLineColor(c)}>
+                {c}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            zIndex 走 raw.setZIndex，style 走 raw.setStyle，均不重建；
+            样式对象每次 render 都是新引用，但按值比较，只有内容变化才调 setStyle。
+          </p>
+        </section>
+
+        <section>
+          <h3>调用计数</h3>
+          <ul className="state-list">
+            <li>addLayer：<code>{counts.add}</code> / removeLayer：<code>{counts.remove}</code></li>
+            <li>setZIndex：<code>{counts.setZIndex}</code> / setStyle：<code>{counts.setStyle}</code></li>
+          </ul>
+          <div className="btn-group">
+            <button style={{ fontSize: 11 }} onClick={resetCounts}>重置计数</button>
+          </div>
+          <p className="muted small">
+            先「重置计数」，再切 zIndex / 线颜色：应只有对应方法增长，add/remove 不变。
+            改 URL / minZoom / maxZoom / visible 仍会重建（SDK 无 setter）。
+          </p>
         </section>
 
         <section>
@@ -109,7 +184,7 @@ export function MVTLayerPage() {
         <section>
           <h3>动作</h3>
           <div className="btn-group" style={{ flexWrap: 'wrap' }}>
-            <button style={{ fontSize: 11 }} onClick={() => { setVisible(true); setUrl('https://your-mvt-server/[z]/[x]/[y].pbf'); setMinZoom(3); setMaxZoom(18); }}>reset all</button>
+            <button style={{ fontSize: 11 }} onClick={() => { setVisible(true); setUrl('https://your-mvt-server/[z]/[x]/[y].pbf'); setMinZoom(3); setMaxZoom(18); setZIndex(3); setLineColor('#52c41a'); }}>reset all</button>
           </div>
         </section>
 

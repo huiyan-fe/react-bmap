@@ -500,6 +500,27 @@ export interface LayerComponentConfig<P> {
   /** 事件列表（SDK 事件名 → React 回调 prop 名） */
   events?: ReadonlyArray<{ sdk: string; prop: keyof P & string }>;
   displayName?: string;
+  /**
+   * 可通过原生实例 setter 更新的 props（prop 名 → SDK setter 名）。
+   * 这些 prop 变化不再重建图层；原生实例没有对应 setter 时自动回退到重建。
+   * 按值（stableStringify）比较，内联对象字面量不会造成无意义调用。
+   */
+  setterProps?: Record<string, string>;
+  /** 数据 prop（如 dataSource）：变化时优先调用 raw[dataSetter]，而非重建 */
+  dataProp?: string;
+  /** 数据 setter 名，默认 'setData' */
+  dataSetter?: string;
+  /**
+   * 样式类 props（如 GeoJSONLayer 的 markerStyle/polylineStyle/polygonStyle）：
+   * 变化时先写回原生实例的同名属性，再调用 resetMethod（默认 'resetStyle'）重绘，
+   * 不重建图层。props 被移除（变 undefined）或实例缺少该方法时回退重建。
+   * 原生实例没有公开 setStyle 时，可用 apply 自定义应用方式（返回 false 回退重建）。
+   */
+  styleProps?: {
+    props: string[];
+    resetMethod?: string;
+    apply?: (raw: any, values: Record<string, unknown>) => boolean;
+  };
 }
 
 export function createLayerComponent<P>(
@@ -509,6 +530,13 @@ export function createLayerComponent<P>(
     const { map, driver } = useMapContext();
     const ref = useRef<LayerHandle | null>(null);
     const cbRefs = useRef<Record<string, ((e: any) => void) | undefined>>({});
+
+    // setterProps / dataProp 变化走运行时更新；其余 props 变化才重建
+    const [rebuildTick, setRebuildTick] = useState(0);
+    const appliedDataRef = useRef<unknown>(undefined);
+    const appliedSetterKeysRef = useRef<Record<string, string>>({});
+    const appliedStyleKeyRef = useRef<string>('');
+    const appliedStyleValuesRef = useRef<Record<string, unknown>>({});
 
     // 保持事件回调最新引用
     if (config.events) {
@@ -520,9 +548,22 @@ export function createLayerComponent<P>(
     // 图层没有 setter 抽象（driver 只有 addLayer/removeLayer），props 变化只能靠重建生效。
     // 用值比较而不是引用比较：stableStringify 把函数折叠成 'fn'，所以内联的
     // tileLoadFunction / onclick 之类不会造成无意义的重建。
-    const { children: _keyChildren, ...propsForKey } = props as any;
+    // 例外：声明了 setterProps / dataProp 的 key 由运行时 setter 处理，不参与重建 key。
+    const { children: _keyChildren, ...restForKey } = props as any;
     void _keyChildren;
+    const skipKeyProps = new Set<string>();
+    if (config.dataProp) skipKeyProps.add(config.dataProp);
+    if (config.setterProps) for (const k of Object.keys(config.setterProps)) skipKeyProps.add(k);
+    if (config.styleProps) for (const k of config.styleProps.props) skipKeyProps.add(k);
+    const propsForKey: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(restForKey)) {
+      if (!skipKeyProps.has(k)) propsForKey[k] = v;
+    }
     const layerKey = stableStringify(propsForKey);
+    // 样式 props 单独比较：变化走「写回 raw + resetStyle」，不参与重建 key。
+    const styleKey = config.styleProps
+      ? stableStringify(config.styleProps.props.map(k => (props as any)[k]))
+      : '';
     // reuseHandle 是为 StrictMode 的双次挂载准备的（props 没变才复用）；
     // props 真的变了必须造新实例，否则新配置永远不生效。
     const handleKeyRef = useRef<string | null>(null);
@@ -560,14 +601,131 @@ export function createLayerComponent<P>(
         }
       }
 
+      // 记录本次创建时已带上的数据 / setter 值，运行时 effect 首帧跳过重复下发
+      if (config.dataProp) appliedDataRef.current = (props as any)[config.dataProp];
+      if (config.setterProps) {
+        const applied: Record<string, string> = {};
+        for (const k of Object.keys(config.setterProps)) applied[k] = stableStringify((props as any)[k]);
+        appliedSetterKeysRef.current = applied;
+      }
+      if (config.styleProps) {
+        appliedStyleKeyRef.current = styleKey;
+        const appliedStyles: Record<string, unknown> = {};
+        for (const k of config.styleProps.props) appliedStyles[k] = (props as any)[k];
+        appliedStyleValuesRef.current = appliedStyles;
+      }
+
       return () => {
         unsubs.forEach(u => u());
         if (mountTimer) clearTimeout(mountTimer);
         if (mounted) (driver as any)[remove](map, handle);
         if (!config.reuseHandle) ref.current = null;
+        appliedDataRef.current = undefined;
+        appliedSetterKeysRef.current = {};
+        appliedStyleKeyRef.current = '';
+        appliedStyleValuesRef.current = {};
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [map, driver, layerKey]);
+    }, [map, driver, layerKey, rebuildTick]);
+
+    // dataProp 变化 → 优先 raw.setData（无 setter 时回退重建）
+    const dataVal = config.dataProp ? (props as any)[config.dataProp] : undefined;
+    useEffect(() => {
+      if (!config.dataProp || !ref.current) return;
+      if (dataVal === appliedDataRef.current) return;
+      if (dataVal === undefined) {
+        // 从「有数据」变为「无数据」：重建才能回到空状态
+        if (appliedDataRef.current !== undefined) {
+          handleKeyRef.current = null;
+          setRebuildTick(t => t + 1);
+        }
+        return;
+      }
+      const raw = ref.current.raw as any;
+      const setter = config.dataSetter ?? 'setData';
+      if (typeof raw?.[setter] === 'function') {
+        try { raw[setter](dataVal); appliedDataRef.current = dataVal; } catch { /* ignore */ }
+      } else {
+        handleKeyRef.current = null;
+        setRebuildTick(t => t + 1);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [dataVal]);
+
+    // setterProps 变化 → 调对应 setter（缺失时回退重建）
+    const setterKey = config.setterProps
+      ? stableStringify(Object.keys(config.setterProps).map(k => (props as any)[k]))
+      : '';
+    useEffect(() => {
+      if (!config.setterProps || !ref.current) return;
+      const raw = ref.current.raw as any;
+      for (const [prop, setter] of Object.entries(config.setterProps)) {
+        const val = (props as any)[prop];
+        const valKey = stableStringify(val);
+        if (valKey === appliedSetterKeysRef.current[prop]) continue;
+        if (val === undefined) {
+          // 属性被移除：重建回默认值
+          handleKeyRef.current = null;
+          setRebuildTick(t => t + 1);
+          return;
+        }
+        if (typeof raw?.[setter] === 'function') {
+          try { raw[setter](val); appliedSetterKeysRef.current[prop] = valKey; } catch { /* ignore */ }
+        } else {
+          handleKeyRef.current = null;
+          setRebuildTick(t => t + 1);
+          return;
+        }
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [setterKey]);
+
+    // styleProps 变化 → 写回 raw 同名属性 + resetStyle（无该方法时回退重建）
+    useEffect(() => {
+      if (!config.styleProps || !ref.current) return;
+      if (styleKey === appliedStyleKeyRef.current) return;
+      const values: Record<string, unknown> = {};
+      for (const prop of config.styleProps.props) {
+        const val = (props as any)[prop];
+        if (val === undefined) {
+          // 只有「原本有值、现在被移除」才需要重建回默认样式；
+          // 一直没传过的可选样式属性不影响其它属性更新。
+          if (appliedStyleValuesRef.current[prop] !== undefined) {
+            handleKeyRef.current = null;
+            setRebuildTick(t => t + 1);
+            return;
+          }
+          continue;
+        }
+        values[prop] = val;
+      }
+      const raw = ref.current.raw as any;
+      if (config.styleProps.apply) {
+        let ok = false;
+        try { ok = config.styleProps.apply(raw, values); } catch { ok = false; }
+        if (!ok) {
+          handleKeyRef.current = null;
+          setRebuildTick(t => t + 1);
+          return;
+        }
+        appliedStyleKeyRef.current = styleKey;
+        Object.assign(appliedStyleValuesRef.current, values);
+        return;
+      }
+      const method = config.styleProps.resetMethod ?? 'resetStyle';
+      if (typeof raw?.[method] !== 'function') {
+        handleKeyRef.current = null;
+        setRebuildTick(t => t + 1);
+        return;
+      }
+      Object.assign(raw, values);
+      try {
+        raw[method]();
+        appliedStyleKeyRef.current = styleKey;
+        Object.assign(appliedStyleValuesRef.current, values);
+      } catch { /* ignore，下次 styleKey 变化再试 */ }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [styleKey]);
 
     return null;
   });

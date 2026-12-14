@@ -1,7 +1,7 @@
 /**
  * 数据可视化图层（4.0+ Visualization）—— Heatmap / Cluster / Point / Polyline / Polygon / Text / Bar。
  * 对齐 vue-bmap 1.0.6 的组件与选项语义：
- * - 构造期选项变化 → 重建图层
+ * - 选项变化 → raw.setOptions(diff)，不重建（SDK 内部按需重建几何/纹理）
  * - data 变化 → raw.setData()
  * - 事件：click / mouseover / mouseout（部分图层带 mousemove / change）
  */

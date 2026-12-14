@@ -9,6 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRef } from 'react';
 import { PointLayer, TextLayer } from '../VisualLayers';
+import { createVisualLayer } from '../visualLayer';
 import type { VisualLayerRef } from '../visualLayer';
 import { renderInMapContext } from '../../../__tests__/renderWithMap';
 import { makeFakeDriver } from '../../../__tests__/fakeDriver';
@@ -30,6 +31,7 @@ function setup() {
       enableEditing: vi.fn(),
       disableEditing: vi.fn(),
       getData: vi.fn(() => ({ tag: 'data' })),
+      setOptions: vi.fn(),
     };
     raws.push(raw);
     return { __brand: 'LayerHandle', kind: 'custom', raw };
@@ -62,11 +64,19 @@ describe('可视化图层编辑', () => {
 
   it('图层重建后按最新 editingId 恢复编辑态', () => {
     const { driver, raws } = setup();
-    const { rerender } = renderInMapContext(<PointLayer data={DATA} editingId="p1" />, { driver });
+    // updateKeys: [] → 所有 option 变化都重建（模拟不支持 setOptions 的旧行为）
+    const LegacyPointLayer = createVisualLayer<{ data?: object; editingId?: string | number; fillColor?: string }>({
+      displayName: 'LegacyPointLayer',
+      factory: (d, opts) => d.createPointLayer(opts),
+      optionKeys: ['fillColor'],
+      updateKeys: [],
+      editing: true,
+    });
+    const { rerender } = renderInMapContext(<LegacyPointLayer data={DATA} editingId="p1" />, { driver });
     expect(raws[0].enableEditing).toHaveBeenCalledWith('p1', undefined);
 
-    // 改构造项（fillColor 在 optionKeys 里）→ 重建图层
-    rerender(<PointLayer data={DATA} editingId="p1" fillColor="#123456" />);
+    // 改构造项 → 重建图层
+    rerender(<LegacyPointLayer data={DATA} editingId="p1" fillColor="#123456" />);
     expect(raws.length).toBe(2);
     expect(raws[1].enableEditing).toHaveBeenCalledWith('p1', undefined);
   });

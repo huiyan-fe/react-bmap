@@ -6,7 +6,7 @@
  * 组件方式不支持传入 SDK Icon 实例，因此 markerStyle 只设置 title 等基本属性。
  * 如需自定义图标，请用 driver.createIcon() 创建后通过 driver 方式调用。
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Map, GeoJSONLayer, useCapabilities } from '@baidumap/react-bmap';
 import { BEIJING } from '../../TestProvider';
 
@@ -63,6 +63,7 @@ export function GeoJSONLayerPage() {
   const caps = useCapabilities();
   const supported = caps.has('GeoJSONLayer');
   const [visible, setVisible] = useState(true);
+  const [level, setLevel] = useState(0);
   const [dataIdx, setDataIdx] = useState(0);
   const [lineColor, setLineColor] = useState(COLORS[1]);
   const [lineWidth, setLineWidth] = useState(4);
@@ -72,17 +73,74 @@ export function GeoJSONLayerPage() {
 
   const data = DATA_PRESETS[dataIdx].data;
 
-  // 所有 props 变化时通过 key 重建
-  const rebuildKey = `${dataIdx}|${lineColor}|${lineWidth}|${polygonStroke}|${polygonFill}|${polygonOpacity}`;
+  // ─── 调用计数：验证 dataSource/visible/level 不再触发重建 ───
+  const ZERO = { add: 0, remove: 0, setData: 0, setVisible: 0, setLevel: 0, resetStyle: 0 };
+  const countsRef = useRef({ ...ZERO });
+  const [counts, setCounts] = useState({ ...ZERO });
+  const wrappedRef = useRef(false);
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (wrappedRef.current) return;
+      const G = (globalThis as any).BMapGL || (globalThis as any).BMap;
+      const mapProto = G?.Map?.prototype;
+      const layerProto = G?.GeoJSONLayer?.prototype;
+      if (!mapProto || !layerProto) return;
+      wrappedRef.current = true;
+      const wrap = (proto: any, name: string, key: keyof typeof ZERO) => {
+        const orig = proto[name];
+        if (typeof orig !== 'function') return;
+        proto[name] = function (...args: unknown[]) {
+          countsRef.current[key] += 1;
+          return orig.apply(this, args);
+        };
+      };
+      wrap(mapProto, 'addLayer', 'add');
+      wrap(mapProto, 'removeLayer', 'remove');
+      wrap(layerProto, 'setVisible', 'setVisible');
+      wrap(layerProto, 'setLevel', 'setLevel');
+      // setData / resetStyle 不能马上包：SDK 初始的这两个方法只是把参数放进 _queryList
+      // 排队，等异步 layer 模块加载后 _asyncReplay 才调用真正实现。包住排队桩会让
+      // replay 再次入队，图层能 addLayer 但永远不绘制。等真实实现替换上来后再包。
+      const wrapWhenReal = (name: 'setData' | 'resetStyle') => {
+        const fn = layerProto[name];
+        if (typeof fn !== 'function' || String(fn).includes('_queryList')) return false;
+        layerProto[name] = function (...args: unknown[]) {
+          countsRef.current[name] += 1;
+          return fn.apply(this, args);
+        };
+        return true;
+      };
+      const pending = new Set<'setData' | 'resetStyle'>(['setData', 'resetStyle']);
+      for (const name of pending) {
+        if (wrapWhenReal(name)) pending.delete(name);
+      }
+      if (pending.size > 0) {
+        const t = setInterval(() => {
+          for (const name of pending) {
+            if (wrapWhenReal(name)) pending.delete(name);
+          }
+          if (pending.size === 0) clearInterval(t);
+        }, 50);
+      }
+      clearInterval(iv);
+    }, 20);
+    return () => clearInterval(iv);
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => setCounts({ ...countsRef.current }), 300);
+    return () => clearInterval(t);
+  }, []);
+  const resetCounts = () => { countsRef.current = { ...ZERO }; setCounts({ ...ZERO }); };
 
   return (
     <div className="test-page">
       <div className="test-map">
         <Map defaultCenter={BEIJING} defaultZoom={13} style={{ height: '100%' }}>
-          {visible && supported && (
+          {supported && (
             <GeoJSONLayer
-              key={rebuildKey}
               dataSource={data}
+              visible={visible}
+              level={level}
               markerStyle={{ title: 'GeoJSON 点标注' }}
               polylineStyle={{ strokeColor: lineColor, strokeWeight: lineWidth, strokeOpacity: 0.9 }}
               polygonStyle={{ strokeColor: polygonStroke, strokeWeight: 2, fillColor: polygonFill, fillOpacity: polygonOpacity }}
@@ -103,7 +161,7 @@ export function GeoJSONLayerPage() {
           <h3>显示</h3>
           <label className="checkbox-row">
             <input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)} />
-            显示图层（挂载 / 卸载）
+            visible（运行时 setVisible，不重建）
           </label>
         </section>
 
@@ -116,7 +174,32 @@ export function GeoJSONLayerPage() {
               </button>
             ))}
           </div>
-          <p className="muted small">dataSource 变化时通过 key 重建图层</p>
+          <p className="muted small">dataSource 变化走 raw.setData()，不再重建图层；add/remove 计数应保持不变</p>
+        </section>
+
+        <section>
+          <h3>level（层级）</h3>
+          <div className="btn-group">
+            {[0, 1, 2].map(n => (
+              <button key={n} className={level === n ? 'active' : ''} style={{ fontSize: 11 }} onClick={() => setLevel(n)}>{n}</button>
+            ))}
+          </div>
+          <p className="muted small">走 raw.setLevel()，不重建</p>
+        </section>
+
+        <section>
+          <h3>调用计数</h3>
+          <ul className="state-list">
+            <li>addLayer：<code>{counts.add}</code> / removeLayer：<code>{counts.remove}</code></li>
+            <li>setData：<code>{counts.setData}</code> / setVisible：<code>{counts.setVisible}</code> / setLevel：<code>{counts.setLevel}</code></li>
+            <li>resetStyle：<code>{counts.resetStyle}</code></li>
+          </ul>
+          <div className="btn-group">
+            <button style={{ fontSize: 11 }} onClick={resetCounts}>重置计数</button>
+          </div>
+          <p className="muted small">
+            进入页面后先点「重置计数」，再切 dataSource / visible / level / 样式：应只有对应方法增长，add/remove 不变。
+          </p>
         </section>
 
         <section>
@@ -141,6 +224,7 @@ export function GeoJSONLayerPage() {
             strokeWeight: {lineWidth}
             <input type="range" min={1} max={10} value={lineWidth} onChange={e => setLineWidth(Number(e.target.value))} />
           </label>
+          <p className="muted small">样式变化写回 raw 同名属性后调 raw.resetStyle()，不重建</p>
         </section>
 
         <section>
@@ -165,13 +249,14 @@ export function GeoJSONLayerPage() {
             fillOpacity: {polygonOpacity}
             <input type="range" min={0} max={1} step={0.1} value={polygonOpacity} onChange={e => setPolygonOpacity(Number(e.target.value))} />
           </label>
+          <p className="muted small">样式变化写回 raw 同名属性后调 raw.resetStyle()，不重建</p>
         </section>
 
         <section>
           <h3>动作</h3>
           <div className="btn-group" style={{ flexWrap: 'wrap' }}>
             <button style={{ fontSize: 11 }} onClick={() => {
-              setVisible(true); setDataIdx(0);
+              setVisible(true); setLevel(0); setDataIdx(0);
               setLineColor(COLORS[1]); setLineWidth(4); setPolygonStroke(COLORS[2]);
               setPolygonFill(COLORS[0]); setPolygonOpacity(0.3);
             }}>reset all</button>

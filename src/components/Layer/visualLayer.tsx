@@ -1,6 +1,6 @@
 /**
  * 可视化图层通用工厂 —— 对齐 vue-bmap 1.0.6 的实现语义：
- * - 构造期选项（含 visible/opacity/zIndex 等）变化 → 重建图层
+ * - 选项变化 → raw.setOptions(diff)（不重建；实例无 setOptions 时回退重建）
  * - data 变化 → raw.setData()（不重建）
  * - 事件通过 driver.addEventListener(handle, sdkEvent, handler) 绑定
  *
@@ -11,7 +11,7 @@
  * - 事件：onEditStart（editstart）、onEditEnd（editend）
  * - ref 句柄：enableEditing / disableEditing / setFeatureStyle / getEditingId / getData / getRaw
  */
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { ForwardedRef, ForwardRefExoticComponent, ForwardRefRenderFunction, PropsWithoutRef, RefAttributes } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
@@ -33,6 +33,11 @@ export interface CreateVisualLayerConfig {
   factory: (driver: BMapDriver, opts: Record<string, unknown>) => LayerHandle | null;
   /** 进入构造函数选项的 prop 名 */
   optionKeys: string[];
+  /**
+   * 运行时可经 raw.setOptions() 更新的 optionKeys（默认全部 optionKeys）。
+   * 这些 props 变化不重建图层；原生实例没有 setOptions 时回退重建。
+   */
+  updateKeys?: string[];
   /** SDK 事件名 → 组件 prop 名 */
   events?: Array<{ sdk: string; prop: string }>;
   /** 是否启用要素编辑（enableEditing / setFeatureStyle / editend） */
@@ -115,10 +120,16 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
 
     const editProps = props as unknown as VisualLayerEditingProps;
 
-    const ctorKey = stableStringify(cfg.optionKeys.map((k) => (props as Record<string, unknown>)[k]));
+    const updateKeys = cfg.updateKeys ?? cfg.optionKeys;
+    const ctorKeys = cfg.optionKeys.filter((k) => !updateKeys.includes(k));
+    const ctorKey = stableStringify(ctorKeys.map((k) => (props as Record<string, unknown>)[k]));
+    const runtimeKey = stableStringify(updateKeys.map((k) => (props as Record<string, unknown>)[k]));
     const dataKey = props.data !== undefined ? stableStringify(props.data) : '';
     const editingStyleKey = cfg.editing ? stableStringify(editProps.editingStyle) : '';
     const editingOptionsKey = cfg.editing ? stableStringify(editProps.editingOptions) : '';
+    const appliedRuntimeRef = useRef<Record<string, unknown>>({});
+    // updateKeys 变化但实例没有 setOptions 时，靠 bump 触发重建
+    const [rebuildTick, setRebuildTick] = useState(0);
 
     const rawOf = () => (handleRef.current ? (handleRef.current.raw as any) : null);
 
@@ -178,6 +189,9 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       }
 
       appliedDataKeyRef.current = dataKey;
+      const appliedRuntime: Record<string, unknown> = {};
+      for (const k of updateKeys) appliedRuntime[k] = (props as Record<string, unknown>)[k];
+      appliedRuntimeRef.current = appliedRuntime;
 
       // 图层重建后按最新 editingId 恢复编辑态（重建会清掉 SDK 侧的编辑句柄）
       editingIdRef.current = null;
@@ -194,9 +208,10 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
         unsubs.forEach((u) => { try { u(); } catch { /* ignore */ } });
         try { driver.removeLayer(map, h); } catch { /* ignore */ }
         handleRef.current = null;
+        appliedRuntimeRef.current = {};
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [map, driver, ctorKey]);
+    }, [map, driver, ctorKey, rebuildTick]);
 
     // data 变化 → setData（首帧已由创建 effect 应用，避免重复）
     useEffect(() => {
@@ -207,6 +222,37 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       appliedDataKeyRef.current = dataKey;
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dataKey]);
+
+    // 运行期选项变化 → raw.setOptions(diff)，不重建（无 setOptions 时回退重建）
+    useEffect(() => {
+      const h = handleRef.current;
+      if (!h) return;
+      const raw = h.raw as any;
+      const diff: Record<string, unknown> = {};
+      for (const k of updateKeys) {
+        const val = (props as Record<string, unknown>)[k];
+        if (stableStringify(val) === stableStringify(appliedRuntimeRef.current[k])) continue;
+        if (val === undefined) {
+          // 有值 → 移除：SDK 无法还原构造默认值，重建更稳妥
+          setRebuildTick((t) => t + 1);
+          return;
+        }
+        diff[k] = val;
+      }
+      if (Object.keys(diff).length === 0) return;
+      if (typeof raw?.setOptions !== 'function') {
+        setRebuildTick((t) => t + 1);
+        return;
+      }
+      try {
+        raw.setOptions(diff);
+        Object.assign(appliedRuntimeRef.current, diff);
+      } catch (e) {
+        debugWarn(`${cfg.displayName}.setOptions`, e);
+        setRebuildTick((t) => t + 1);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [runtimeKey]);
 
     // editingId 变化 → 切换编辑要素
     useEffect(() => {
