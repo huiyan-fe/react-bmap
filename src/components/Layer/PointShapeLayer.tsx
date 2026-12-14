@@ -7,8 +7,9 @@
  * <PointShapeLayer style={{ shapeType: 2, size: 20, color: '#ff0000' }} data={geojson} />
  * ```
  */
-import { memo, useLayoutEffect, useRef, useEffect } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { useMapContext } from '../../context/MapContext';
+import { useLayerData } from '../../utils/useLayerData';
 import { debugWarn } from '../../utils/debugWarn';
 
 export interface PointShapeStyle {
@@ -45,13 +46,22 @@ export interface PointShapeLayerOptions {
 }
 
 export interface PointShapeLayerProps extends PointShapeLayerOptions {
+  /** GeoJSON 数据源，变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
 }
 
 export const PointShapeLayer = memo(function PointShapeLayer(props: PointShapeLayerProps) {
   const { isFlat, style, idKey, crs, selectedIndex, selectedColor, visible, opacity, minZoom, maxZoom, zIndex, enablePicked, autoSelect, popEvent, pickWidth, pickHeight, data } = props;
   const { map, driver } = useMapContext();
   const rawRef = useRef<any>(null);
+
+  // data 变化 → setData：默认引用比较，render 期间不序列化 data
+  const layerData = useLayerData(data, {
+    dataKey: props.dataKey,
+    apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+  });
 
   const styleKey = style ? JSON.stringify(style) : '';
   const ctorKey = `${isFlat ?? ''}|${idKey ?? ''}|${crs ?? ''}|${selectedIndex ?? ''}|${selectedColor ?? ''}|${visible ?? ''}|${opacity ?? ''}|${minZoom ?? ''}|${maxZoom ?? ''}|${zIndex ?? ''}|${enablePicked ?? ''}|${autoSelect ?? ''}|${popEvent ?? ''}|${pickWidth ?? ''}|${pickHeight ?? ''}|${styleKey}`;
@@ -82,7 +92,7 @@ export const PointShapeLayer = memo(function PointShapeLayer(props: PointShapeLa
     driver.addLayer(map, handle);
 
     if (data && rawRef.current) {
-      try { rawRef.current.setData?.(data); } catch (e) { debugWarn('PointShapeLayer.setData', e); }
+      try { rawRef.current.setData?.(data); layerData.markApplied(); } catch (e) { debugWarn('PointShapeLayer.setData', e); }
     }
 
     return () => {
@@ -91,12 +101,6 @@ export const PointShapeLayer = memo(function PointShapeLayer(props: PointShapeLa
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
-
-  const dataKey = data ? JSON.stringify(data) : '';
-  useEffect(() => {
-    if (!rawRef.current || !data) return;
-    try { rawRef.current.setData?.(data); } catch { /* noop */ }
-  }, [dataKey]);
 
   return null;
 });

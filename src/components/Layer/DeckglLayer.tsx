@@ -76,6 +76,7 @@ export const DeckglLayer = forwardRef<DeckglLayerRef, DeckglLayerProps>(function
   const onErrorRef = useLatest(props.onError);
   const onDestroyRef = useLatest(props.onDestroy);
   const appliedDataRef = useRef<Record<string, unknown> | undefined>(undefined);
+  const appliedDeckPropsRef = useRef<Record<string, unknown> | undefined>(undefined);
 
   const rawOf = () => (handleRef.current ? (handleRef.current.raw as any) : null);
 
@@ -92,10 +93,11 @@ export const DeckglLayer = forwardRef<DeckglLayerRef, DeckglLayerProps>(function
   }), []);
   useImperativeHandle(ref, () => api, [api]);
 
-  // visible/opacity/zIndex 走运行时 setter，不进 ctorKey —— deck 8.x 不能安全重建共享 GL 上下文
+  // visible/opacity/zIndex 走运行时 setter，不进 ctorKey —— deck 8.x 不能安全重建共享 GL 上下文。
+  // deckProps 也不再进 ctorKey：它常含 deck layer 实例（数组/函数/内部状态），序列化代价大，
+  // 且变化时重建 Deck 不安全；改为通过 raw.setProps 运行时下发（见下方 effect）。
   const ctorKey = stableStringify([
-    props.animation, props.renderStage, props.minZoom, props.maxZoom,
-    props.referCenter, props.deckProps,
+    props.animation, props.renderStage, props.minZoom, props.maxZoom, props.referCenter,
   ]);
 
   useLayoutEffect(() => {
@@ -122,6 +124,7 @@ export const DeckglLayer = forwardRef<DeckglLayerRef, DeckglLayerProps>(function
       try { (h.raw as any)?.setProps?.(props.data); } catch (e) { debugWarn('DeckglLayer.setProps', e); }
     }
     appliedDataRef.current = props.data;
+    appliedDeckPropsRef.current = props.deckProps;
 
     return () => {
       try { driver.removeLayer(map, h); } catch { /* ignore */ }
@@ -130,13 +133,23 @@ export const DeckglLayer = forwardRef<DeckglLayerRef, DeckglLayerProps>(function
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
 
-  // data 按引用下发（deck 自己 diff；不能序列化，layer 实例含函数/内部状态）
+  // data / deckProps 都按引用比较后合并成一次 setProps（deck 自己 diff，不序列化 layer 实例）
   useEffect(() => {
-    if (!handleRef.current || props.data === undefined) return;
-    if (appliedDataRef.current === props.data) return;
-    try { (handleRef.current.raw as any)?.setProps?.(props.data); } catch { /* noop */ }
-    appliedDataRef.current = props.data;
-  }, [props.data]);
+    const raw = rawOf();
+    if (!raw) return;
+    const patch: Record<string, unknown> = {};
+    if (props.deckProps !== undefined && appliedDeckPropsRef.current !== props.deckProps) {
+      Object.assign(patch, props.deckProps);
+      appliedDeckPropsRef.current = props.deckProps;
+    }
+    if (props.data !== undefined && appliedDataRef.current !== props.data) {
+      // data 与 deckProps 同时变化时 data 优先（与构造后先 deckProps 再 setProps(data) 的顺序一致）
+      Object.assign(patch, props.data);
+      appliedDataRef.current = props.data;
+    }
+    if (Object.keys(patch).length === 0) return;
+    try { raw.setProps?.(patch); } catch (e) { debugWarn('DeckglLayer.setProps', e); }
+  }, [props.data, props.deckProps]);
 
   useEffect(() => {
     if (!handleRef.current || props.visible === undefined) return;

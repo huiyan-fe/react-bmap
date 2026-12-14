@@ -3,6 +3,7 @@
  * Marker / PlaceDetail 使用手写完整页，其余使用模板。
  */
 export { MarkerPage } from './MarkerPage';
+export { MarkerMemoPage } from './MarkerMemoPage';
 export { PlaceDetailPage } from './PlaceDetailPage';
 export { LabelPage } from './LabelPage';
 export { PolylinePage } from './PolylinePage';

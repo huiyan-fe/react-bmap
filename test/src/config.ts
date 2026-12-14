@@ -16,6 +16,7 @@ export const PAGES: TestPage[] = [
   { id: 'map-custom-area', name: 'Map customArea（首帧）', category: '基础', ready: true },
   // 覆盖物（18 个独立页）
   { id: 'marker', name: 'Marker', category: O, ready: true },
+  { id: 'marker-memo', name: 'Marker memo（性能）', category: O, ready: true },
   { id: 'place-detail-overlay', name: 'PlaceDetail（Overlay）', category: O, ready: true },
   { id: 'label', name: 'Label', category: O, ready: true },
   { id: 'polyline', name: 'Polyline', category: O, ready: true },
@@ -51,6 +52,7 @@ export const PAGES: TestPage[] = [
   { id: 'custom-control', name: 'CustomControl', category: C, ready: true },
   // 图层（20 个）
   { id: 'tile-layer', name: 'TileLayer', category: L, ready: true },
+  { id: 'layer-data', name: '图层数据 diff（性能）', category: L, ready: true },
   { id: 'geojson-layer', name: 'GeoJSONLayer', category: L, ready: true },
   { id: 'district-layer', name: 'DistrictLayer', category: L, ready: true },
   { id: 'traffic-layer', name: 'TrafficLayer', category: L, ready: true },

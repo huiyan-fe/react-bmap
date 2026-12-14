@@ -18,9 +18,10 @@
  * - data 变化 → raw.setData()
  * - constructor 选项变化 → 重建
  */
-import { memo, useLayoutEffect, useRef, useEffect } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { debugWarn } from '../../utils/debugWarn';
+import { useLayerData } from '../../utils/useLayerData';
 import type { NormalLayerOptions } from './index';
 import type { Point } from '../../types';
 
@@ -36,14 +37,22 @@ export interface FeatureLayerOptions extends NormalLayerOptions {
 }
 
 export interface FeatureLayerProps extends FeatureLayerOptions {
-  /** GeoJSON 数据源，变化时调用 raw.setData() */
+  /** GeoJSON 数据源，变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
 }
 
 export const FeatureLayer = memo(function FeatureLayer(props: FeatureLayerProps) {
   const { idKey, crs, selectedIndex, selectedColor, data, visible, opacity, enablePicked, autoSelect, zIndex, minZoom, maxZoom } = props;
   const { map, driver } = useMapContext();
   const rawRef = useRef<any>(null);
+
+  // data 变化 → setData：默认引用比较，render 期间不序列化 data
+  const layerData = useLayerData(data, {
+    dataKey: props.dataKey,
+    apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+  });
 
   // create + add（constructor 选项变化时重建）
   const ctorKey = `${idKey ?? ''}|${crs ?? ''}|${selectedIndex ?? ''}|${selectedColor ?? ''}|${visible ?? ''}|${opacity ?? ''}|${enablePicked ?? ''}|${autoSelect ?? ''}|${zIndex ?? ''}|${minZoom ?? ''}|${maxZoom ?? ''}`;
@@ -70,7 +79,7 @@ export const FeatureLayer = memo(function FeatureLayer(props: FeatureLayerProps)
 
     // mount 后如果有 data，立即 setData
     if (data && rawRef.current) {
-      try { rawRef.current.setData?.(data); } catch (e) { debugWarn('FeatureLayer.setData', e); }
+      try { rawRef.current.setData?.(data); layerData.markApplied(); } catch (e) { debugWarn('FeatureLayer.setData', e); }
     }
 
     return () => {
@@ -79,13 +88,6 @@ export const FeatureLayer = memo(function FeatureLayer(props: FeatureLayerProps)
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
-
-  // data 变化 → setData
-  const dataKey = data ? JSON.stringify(data) : '';
-  useEffect(() => {
-    if (!rawRef.current || !data) return;
-    try { rawRef.current.setData?.(data); } catch { /* noop */ }
-  }, [dataKey]);
 
   return null;
 });

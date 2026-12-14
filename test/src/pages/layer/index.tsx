@@ -6,6 +6,7 @@
  *           共用 ./shared 提供的页面骨架与公共参数控件。
  */
 export { TileLayerFullPage as TileLayerPage } from './TileLayerFullPage';
+export { LayerDataPage } from './LayerDataPage';
 export { CustomLayerPage } from './CustomLayerPage';
 export { CanvasLayerPage } from './CanvasLayerPage';
 export { TrafficLayerPage } from './TrafficLayerPage';

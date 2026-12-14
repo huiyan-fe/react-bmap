@@ -14,9 +14,10 @@
  *   setOptions / setAutoFollow / setFollowOptions。
  * - 事件：onProgress、onStatusChange，以及 click / mouseover / mouseout / mousemove。
  */
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
+import { useLayerData } from '../../utils/useLayerData';
 import { stableStringify } from '../../utils/stableStringify';
 import { debugWarn } from '../../utils/debugWarn';
 import type { LayerHandle } from '../../types';
@@ -74,8 +75,10 @@ export interface TrackLineOptions {
 }
 
 export interface TrackLineProps extends TrackLineOptions {
-  /** GeoJSON 数据（FeatureCollection / LineString feature），变化时调用 raw.setData() */
+  /** GeoJSON 数据（FeatureCollection / LineString feature），变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
   /** setData 第二参 */
   setDataParams?: object;
   onClick?: (e: VisualPickEvent) => void;
@@ -131,10 +134,14 @@ export const TrackLine = forwardRef<TrackLineRef, TrackLineProps>(function Track
   const { map, driver } = useMapContext();
   const handleRef = useRef<LayerHandle | null>(null);
   const handlersRef = useLatest(props);
-  const appliedDataKeyRef = useRef<string | null>(null);
+
+  // data 变化 → setData：默认引用比较，render 期间不序列化 data
+  const layerData = useLayerData(props.data as object | undefined, {
+    dataKey: props.dataKey,
+    apply: (d) => { try { (handleRef.current?.raw as any)?.setData?.(d, props.setDataParams); } catch { /* noop */ } },
+  });
 
   const ctorKey = stableStringify(TRACK_KEYS.map((k) => (props as Record<string, unknown>)[k]));
-  const dataKey = props.data !== undefined ? stableStringify(props.data) : '';
 
   useLayoutEffect(() => {
     if (!map || !driver) return;
@@ -146,7 +153,15 @@ export const TrackLine = forwardRef<TrackLineRef, TrackLineProps>(function Track
     const h = driver.createTrackLine(opts);
     if (!h) return;
     handleRef.current = h;
-    driver.addLayer(map, h);
+
+    // 延后一拍挂载：StrictMode 的第一次挂载会立刻 cleanup，若此时已经 addLayer，
+    // SDK 随后异步创建的车辆 GroundOverlay 会变成孤儿（改属性重建后多一个车）。
+    // 交给 setTimeout(0)：cleanup 能先取消，只有真正留下的实例才会 addLayer。
+    let mounted = false;
+    const mountTimer = setTimeout(() => {
+      mounted = true;
+      try { driver.addLayer(map, h); } catch { /* ignore */ }
+    }, 0);
 
     const unsubs: Array<() => void> = [];
     for (const { sdk, prop } of TRACK_EVENTS) {
@@ -159,28 +174,24 @@ export const TrackLine = forwardRef<TrackLineRef, TrackLineProps>(function Track
     }
 
     if (props.data !== undefined) {
-      try { (h.raw as any)?.setData?.(props.data, props.setDataParams); }
+      try { (h.raw as any)?.setData?.(props.data, props.setDataParams); layerData.markApplied(); }
       catch (e) { debugWarn('TrackLine.setData', e); }
     }
-    appliedDataKeyRef.current = dataKey;
 
     return () => {
+      clearTimeout(mountTimer);
       unsubs.forEach((u) => { try { u(); } catch { /* ignore */ } });
-      try { driver.removeLayer(map, h); } catch { /* ignore */ }
+      // 车辆是独立的 GroundOverlay，不随图层 GL 资源一起销毁；显式停播 + 移除
+      try {
+        const raw = h.raw as any;
+        raw?.stop?.();
+        raw?.getMovePoint?.()?.remove?.();
+      } catch { /* ignore */ }
+      if (mounted) { try { driver.removeLayer(map, h); } catch { /* ignore */ } }
       handleRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
-
-  // data 变化 → setData（首帧已由创建 effect 应用）
-  useEffect(() => {
-    if (!handleRef.current || props.data === undefined) return;
-    if (appliedDataKeyRef.current === dataKey) return;
-    try { (handleRef.current.raw as any)?.setData?.(props.data, props.setDataParams); }
-    catch { /* noop */ }
-    appliedDataKeyRef.current = dataKey;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataKey]);
 
   // 播放控制命令式句柄；方法在调用时读 handleRef，始终指向当前图层
   useImperativeHandle(ref, () => {

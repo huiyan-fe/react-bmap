@@ -11,10 +11,11 @@
  * - 事件：onEditStart（editstart）、onEditEnd（editend）
  * - ref 句柄：enableEditing / disableEditing / setFeatureStyle / getEditingId / getData / getRaw
  */
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import type { ForwardedRef, ForwardRefExoticComponent, ForwardRefRenderFunction, PropsWithoutRef, RefAttributes } from 'react';
+import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import type { ForwardedRef, ForwardRefExoticComponent, ForwardRefRenderFunction, MutableRefObject, PropsWithoutRef, RefAttributes } from 'react';
 import { useMapContext } from '../../context/MapContext';
-import { useLatest } from '../../utils/useLatest';
+import { useLayerData } from '../../utils/useLayerData';
+import { createPropsComparator } from '../../utils/propsComparator';
 import { stableStringify } from '../../utils/stableStringify';
 import { debugWarn } from '../../utils/debugWarn';
 import type { BMapDriver } from '../../drivers/types';
@@ -22,8 +23,10 @@ import type { LayerHandle } from '../../types';
 import type { GraphEditEvent } from '../../types/events';
 
 export interface VisualLayerBaseProps {
-  /** GeoJSON 数据源；变化时调用 raw.setData() */
+  /** GeoJSON 数据源；变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
   /** setData 第二参（部分图层支持，如 { changeCenter: true }） */
   setDataParams?: object;
 }
@@ -107,12 +110,13 @@ export const VISUAL_LAYER_EDITING_EVENTS = [
 export function createVisualLayer<P extends VisualLayerBaseProps>(
   cfg: CreateVisualLayerConfig,
 ): ForwardRefExoticComponent<PropsWithoutRef<P> & RefAttributes<VisualLayerRef>> {
+  type InnerProps = P & { __latest: MutableRefObject<P> };
   // forwardRef 的泛型 P 会带 PropsWithoutRef 的分布问题（P 可能含 ref），这里统一收窄一次
-  const Inner = function VisualLayer(props: P, ref: ForwardedRef<VisualLayerRef>): null {
+  const Inner = function VisualLayer(props: InnerProps, ref: ForwardedRef<VisualLayerRef>): null {
     const { map, driver } = useMapContext();
     const handleRef = useRef<LayerHandle | null>(null);
-    const handlersRef = useLatest(props);
-    const appliedDataKeyRef = useRef<string | null>(null);
+    // Outer 每次 render 写入最新 props；memo 命中时事件/编辑逻辑仍能读到最新值
+    const latest = props.__latest;
     // 当前处于编辑中的要素 id（组件视角，含 ref 手动开启的编辑）
     const editingIdRef = useRef<string | number | null>(null);
     // 已下发的 editingOptions，用于判断"真的变了才重开编辑"
@@ -122,9 +126,8 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
 
     const updateKeys = cfg.updateKeys ?? cfg.optionKeys;
     const ctorKeys = cfg.optionKeys.filter((k) => !updateKeys.includes(k));
-    const ctorKey = stableStringify(ctorKeys.map((k) => (props as Record<string, unknown>)[k]));
-    const runtimeKey = stableStringify(updateKeys.map((k) => (props as Record<string, unknown>)[k]));
-    const dataKey = props.data !== undefined ? stableStringify(props.data) : '';
+    const ctorKey = stableStringify(ctorKeys.map((k) => (props as unknown as Record<string, unknown>)[k]));
+    const runtimeKey = stableStringify(updateKeys.map((k) => (props as unknown as Record<string, unknown>)[k]));
     const editingStyleKey = cfg.editing ? stableStringify(editProps.editingStyle) : '';
     const editingOptionsKey = cfg.editing ? stableStringify(editProps.editingOptions) : '';
     const appliedRuntimeRef = useRef<Record<string, unknown>>({});
@@ -132,6 +135,16 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
     const [rebuildTick, setRebuildTick] = useState(0);
 
     const rawOf = () => (handleRef.current ? (handleRef.current.raw as any) : null);
+
+    // data 变化 → setData：默认引用比较；传 dataKey 时只比较版本号。
+    // render 期间不再序列化 data（1w 点 ≈ 16ms 的开销来自这里）。
+    const layerData = useLayerData(props.data as object | undefined, {
+      dataKey: props.dataKey,
+      apply: (d) => {
+        try { rawOf()?.setData?.(d, props.setDataParams); }
+        catch (e) { debugWarn(`${cfg.displayName}.setData`, e); }
+      },
+    });
 
     /** 退出编辑：清掉组件加的高亮并关闭编辑态 */
     const exitEditing = (id: string | number | null) => {
@@ -146,7 +159,7 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
     const enterEditing = (id: string | number) => {
       const raw = rawOf();
       if (!raw) return;
-      const p = handlersRef.current as unknown as VisualLayerEditingProps;
+      const p = latest.current as unknown as VisualLayerEditingProps;
       if (p.editingStyle) {
         try { raw.setFeatureStyle?.(id, p.editingStyle); } catch { /* ignore */ }
       }
@@ -159,7 +172,7 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       if (!map || !driver) return;
       const opts: Record<string, unknown> = {};
       for (const k of cfg.optionKeys) {
-        const v = (props as Record<string, unknown>)[k];
+        const v = (props as unknown as Record<string, unknown>)[k];
         if (v !== undefined) opts[k] = v;
       }
       const h = cfg.factory(driver, opts);
@@ -182,21 +195,21 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       for (const { sdk, prop } of cfg.events ?? []) {
         try {
           unsubs.push(driver.addEventListener(h, sdk, (e: unknown) => {
-            const fn = (handlersRef.current as Record<string, unknown>)[prop];
+            const fn = (latest.current as unknown as Record<string, unknown>)[prop];
             if (typeof fn === 'function') (fn as (e: unknown) => void)(e);
           }));
         } catch { /* 事件不支持时忽略 */ }
       }
 
-      appliedDataKeyRef.current = dataKey;
+      if (props.data !== undefined) layerData.markApplied();
       const appliedRuntime: Record<string, unknown> = {};
-      for (const k of updateKeys) appliedRuntime[k] = (props as Record<string, unknown>)[k];
+      for (const k of updateKeys) appliedRuntime[k] = (props as unknown as Record<string, unknown>)[k];
       appliedRuntimeRef.current = appliedRuntime;
 
       // 图层重建后按最新 editingId 恢复编辑态（重建会清掉 SDK 侧的编辑句柄）
       editingIdRef.current = null;
       if (cfg.editing) {
-        const next = normalizeEditingId((handlersRef.current as unknown as VisualLayerEditingProps).editingId);
+        const next = normalizeEditingId((latest.current as unknown as VisualLayerEditingProps).editingId);
         if (next !== null) enterEditing(next);
       }
 
@@ -213,16 +226,6 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [map, driver, ctorKey, rebuildTick]);
 
-    // data 变化 → setData（首帧已由创建 effect 应用，避免重复）
-    useEffect(() => {
-      if (!handleRef.current || props.data === undefined) return;
-      if (appliedDataKeyRef.current === dataKey) return;
-      try { (handleRef.current.raw as any)?.setData?.(props.data, props.setDataParams); }
-      catch { /* noop */ }
-      appliedDataKeyRef.current = dataKey;
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [dataKey]);
-
     // 运行期选项变化 → raw.setOptions(diff)，不重建（无 setOptions 时回退重建）
     useEffect(() => {
       const h = handleRef.current;
@@ -230,7 +233,7 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       const raw = h.raw as any;
       const diff: Record<string, unknown> = {};
       for (const k of updateKeys) {
-        const val = (props as Record<string, unknown>)[k];
+        const val = (props as unknown as Record<string, unknown>)[k];
         if (stableStringify(val) === stableStringify(appliedRuntimeRef.current[k])) continue;
         if (val === undefined) {
           // 有值 → 移除：SDK 无法还原构造默认值，重建更稳妥
@@ -296,7 +299,7 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
         if (!raw) return;
         const normalized = normalizeEditingId(id);
         if (normalized === null) return;
-        const p = handlersRef.current as unknown as VisualLayerEditingProps;
+        const p = latest.current as unknown as VisualLayerEditingProps;
         if (p.editingStyle) {
           try { raw.setFeatureStyle?.(normalized, p.editingStyle); } catch { /* ignore */ }
         }
@@ -322,9 +325,29 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
 
     return null;
   };
-  const Comp = forwardRef(Inner as unknown as ForwardRefRenderFunction<VisualLayerRef, PropsWithoutRef<P>>) as ForwardRefExoticComponent<
-    PropsWithoutRef<P> & RefAttributes<VisualLayerRef>
-  >;
+  type CompProps = PropsWithoutRef<P> & RefAttributes<VisualLayerRef>;
+  type InnerPublicProps = PropsWithoutRef<InnerProps> & RefAttributes<VisualLayerRef>;
+  const Forwarded = forwardRef(
+    Inner as unknown as ForwardRefRenderFunction<VisualLayerRef, PropsWithoutRef<InnerProps>>,
+  ) as unknown as ForwardRefExoticComponent<InnerPublicProps>;
+  // 与 Overlay/Control/Layer 工厂共用比较器：忽略 config.events 里的回调身份变化，
+  // 父组件无关 re-render 不再重跑 stableStringify 和整套 hooks。
+  const InnerMemo = memo(
+    Forwarded as any,
+    createPropsComparator<InnerPublicProps>(
+      (cfg.events?.map(e => e.prop) ?? []) as Array<keyof InnerPublicProps & string>,
+    ),
+  ) as any;
+  InnerMemo.displayName = `${cfg.displayName}Inner`;
+
+  // Outer 不 memo：每次父级 render 刷新 __latest；memo 命中时内层不 render，
+  // 但事件/编辑逻辑仍读到最新 props（useCallback 换闭包后不会拿到旧值）。
+  const Comp = forwardRef<VisualLayerRef, PropsWithoutRef<P>>((props, ref) => {
+    const latest = useRef<P>(props as P);
+    latest.current = props as P;
+    const InnerAny = InnerMemo as any;
+    return <InnerAny {...(props as any)} __latest={latest} ref={ref} />;
+  }) as unknown as ForwardRefExoticComponent<CompProps>;
   Comp.displayName = cfg.displayName;
   return Comp;
 }

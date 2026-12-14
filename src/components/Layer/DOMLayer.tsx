@@ -16,9 +16,10 @@
  * - constructor: (createDOM, opts) — 第一个参数是创建 DOM 的回调
  * - data 变化 → raw.setData()
  */
-import { memo, useLayoutEffect, useRef, useEffect } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
+import { useLayerData } from '../../utils/useLayerData';
 import { debugWarn } from '../../utils/debugWarn';
 
 export interface DOMLayerOptions {
@@ -43,8 +44,10 @@ export interface DOMLayerOptions {
 export interface DOMLayerProps extends DOMLayerOptions {
   /** 创建 DOM 元素的回调，接收 properties 和 point，返回 HTMLElement */
   createDOM: (properties: object, point: { lng: number; lat: number }) => HTMLElement;
-  /** GeoJSON 数据源，变化时调用 raw.setData() */
+  /** GeoJSON 数据源，变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
 }
 
 export const DOMLayer = memo(function DOMLayer(props: DOMLayerProps) {
@@ -63,11 +66,14 @@ export const DOMLayer = memo(function DOMLayer(props: DOMLayerProps) {
     stableCreateDOMRef.current = (properties, point) => createDOMRef.current(properties, point);
   }
   const stableCreateDOM = stableCreateDOMRef.current;
-  // 已经喂给当前 raw 的 data 指纹。建图层时会先 setData 一次，这里记下来让下面的 data effect
-  // 跳过同一份数据的重复调用：SDK 的 setData 会重建子覆盖物，而 nextTick 定位是 setTimeout，
-  // 第二次 setData 抹掉上一批 DOM 后定时器才回调，就会 Cannot read properties of null (reading 'style')。
-  const appliedDataKeyRef = useRef<string | null>(null);
-  const dataKey = data ? JSON.stringify(data) : '';
+  // data 变化 → setData：默认引用比较，render 期间不序列化 data。
+  // 建图层时会先 setData 一次，markApplied 让首个 effect 跳过重复调用：SDK 的 setData
+  // 会重建子覆盖物，而 nextTick 定位是 setTimeout，第二次 setData 抹掉上一批 DOM 后
+  // 定时器才回调，就会 Cannot read properties of null (reading 'style')。
+  const layerData = useLayerData(data, {
+    dataKey: props.dataKey,
+    apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+  });
 
   // create + add（constructor 选项变化时重建）
   const ctorKey = `${minZoom ?? ''}|${maxZoom ?? ''}|${zIndex ?? ''}|${offsetX ?? ''}|${offsetY ?? ''}|${anchors?.join(',') ?? ''}|${coordinate ?? ''}|${enableDraggingMap ?? ''}|${nextTick}|${visible ?? ''}`;
@@ -95,27 +101,16 @@ export const DOMLayer = memo(function DOMLayer(props: DOMLayerProps) {
     if (data && rawRef.current) {
       try {
         rawRef.current.setData?.(data);
-        appliedDataKeyRef.current = dataKey;
+        layerData.markApplied();
       } catch (e) { debugWarn('DOMLayer.setData', e); }
     }
 
     return () => {
       driver.removeLayer(map, handle);
       rawRef.current = null;
-      appliedDataKeyRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
-
-  // data 变化 → setData（建图层时已喂过的同一份数据不再重复调用）
-  useEffect(() => {
-    if (!rawRef.current || !data) return;
-    if (appliedDataKeyRef.current === dataKey) return;
-    try {
-      rawRef.current.setData?.(data);
-      appliedDataKeyRef.current = dataKey;
-    } catch { /* noop */ }
-  }, [dataKey]);
 
   return null;
 });

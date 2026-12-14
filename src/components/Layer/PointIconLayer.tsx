@@ -12,9 +12,10 @@
  * />
  * ```
  */
-import { memo, useLayoutEffect, useRef, useEffect } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
+import { useLayerData } from '../../utils/useLayerData';
 import { debugWarn } from '../../utils/debugWarn';
 
 /** 图层拾取事件对象（enablePicked=true 时点击/悬停命中要素） */
@@ -60,8 +61,10 @@ export interface PointIconLayerOptions {
 }
 
 export interface PointIconLayerProps extends PointIconLayerOptions {
-  /** GeoJSON 数据源，变化时调用 raw.setData() */
+  /** GeoJSON 数据源，变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
   /** 点击要素（需 enablePicked）。e.value.dataItem.properties 为选中要素属性 */
   onClick?: (e: PointIconLayerEvent) => void;
   /** 双击要素（需 enablePicked） */
@@ -86,6 +89,12 @@ export const PointIconLayer = memo(function PointIconLayer(props: PointIconLayer
   // 事件 handler 用 ref 存最新：handler 引用每次 render 变化时不重绑、不重建图层，
   // 绑定一次、调用时读最新（避免内联 onClick 导致重复挂载或闪烁）。
   const handlersRef = useLatest({ onClick: props.onClick, onDblClick: props.onDblClick, onRightClick: props.onRightClick, onMouseMove: props.onMouseMove });
+
+  // data 变化 → setData：默认引用比较，render 期间不序列化 data
+  const layerData = useLayerData(data, {
+    dataKey: props.dataKey,
+    apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+  });
 
   // style + constructor 选项变化时重建
   const styleKey = style ? JSON.stringify(style) : '';
@@ -131,7 +140,7 @@ export const PointIconLayer = memo(function PointIconLayer(props: PointIconLayer
     }
 
     if (data && rawRef.current) {
-      try { rawRef.current.setData?.(data); } catch (e) { debugWarn('PointIconLayer.setData', e); }
+      try { rawRef.current.setData?.(data); layerData.markApplied(); } catch (e) { debugWarn('PointIconLayer.setData', e); }
     }
 
     return () => {
@@ -143,13 +152,6 @@ export const PointIconLayer = memo(function PointIconLayer(props: PointIconLayer
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
-
-  // data 变化 → setData
-  const dataKey = data ? JSON.stringify(data) : '';
-  useEffect(() => {
-    if (!rawRef.current || !data) return;
-    try { rawRef.current.setData?.(data); } catch { /* noop */ }
-  }, [dataKey]);
 
   return null;
 });

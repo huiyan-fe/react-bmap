@@ -1,6 +1,6 @@
 {
   "name": "@baidumap/react-bmap",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "description": "React components for Baidu Map JSAPI",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

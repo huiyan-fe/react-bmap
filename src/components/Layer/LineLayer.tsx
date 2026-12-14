@@ -20,6 +20,7 @@
 import { memo, useLayoutEffect, useRef, useEffect } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
+import { useLayerData } from '../../utils/useLayerData';
 import { debugWarn } from '../../utils/debugWarn';
 
 /** 数据驱动样式表达式，如 ['match', ['get', 'name'], 'a', '#f00', '#00f']（SDK 表达式语法） */
@@ -99,8 +100,10 @@ export interface LineLayerEvent {
 }
 
 export interface LineLayerProps extends LineLayerOptions {
-  /** GeoJSON 数据源，变化时调用 raw.setData() */
+  /** GeoJSON 数据源，变化时调用 raw.setData()（默认按引用比较） */
   data?: object;
+  /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
+  dataKey?: string | number;
   /** setData 第二参（如 { changeCenter: true } 自动定位到数据范围） */
   setDataParams?: object;
   /** 点击要素（需 enablePicked）。e.value.dataIndex 为命中要素索引，-1 表示点空白 */
@@ -136,6 +139,12 @@ export const LineLayer = memo(function LineLayer(props: LineLayerProps) {
   const handlersRef = useLatest({ onClick: props.onClick, onDblClick: props.onDblClick, onRightClick: props.onRightClick, onMouseMove: props.onMouseMove });
   const onReadyRef = useLatest(props.onReady);
   const setDataParamsRef = useLatest(setDataParams);
+
+  // data 变化 → setData：默认引用比较，render 期间不序列化 data
+  const layerData = useLayerData(data, {
+    dataKey: props.dataKey,
+    apply: (d) => { try { rawRef.current?.setData?.(d, setDataParamsRef.current); } catch { /* noop */ } },
+  });
 
   // ctorKey 只含真正的构造期选项；style 与 visible/opacity/zIndex/minZoom/maxZoom 都走运行时更新，不进 ctorKey
   const ctorKey = [
@@ -184,7 +193,7 @@ export const LineLayer = memo(function LineLayer(props: LineLayerProps) {
     }
 
     if (data && rawRef.current) {
-      try { rawRef.current.setData?.(data, setDataParamsRef.current); } catch (e) { debugWarn('LineLayer.setData', e); }
+      try { rawRef.current.setData?.(data, setDataParamsRef.current); layerData.markApplied(); } catch (e) { debugWarn('LineLayer.setData', e); }
     }
 
     // 暴露原生 layer 实例，供命令式调用（updateState/clearState/traceControl 等）
@@ -200,13 +209,7 @@ export const LineLayer = memo(function LineLayer(props: LineLayerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
 
-  // data 变化 → setData
-  const dataKey = data ? JSON.stringify(data) : '';
-  useEffect(() => {
-    if (!rawRef.current || !data) return;
-    try { rawRef.current.setData?.(data, setDataParamsRef.current); } catch { /* noop */ }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataKey]);
+  // data 变化 → setData（默认引用比较 / dataKey 版本比较）
 
   // style 变化 → 运行时 setStyleOptions（不重建图层）
   const styleKey = style ? JSON.stringify(style) : '';

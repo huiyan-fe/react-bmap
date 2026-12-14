@@ -470,7 +470,21 @@ export function createV4Driver(
       // 先移除所有图层，防止 SDK 异步瓦片加载在 destroy 后崩溃
       try {
         const layers = (map as any).getLayers?.() ?? [];
-        for (const layer of layers) { try { (map as any).removeLayer?.(layer); } catch { /* ignore */ } }
+        for (const layer of layers) {
+          // 同 removeLayer：异步模块就绪前排队的方法不要在销毁后的实例上 replay；
+          // DOM 覆盖物的 nextTick 定时器也要留安全落点，避免读 null.style。
+          const customHtml = !!(layer as any)?.isCustomHtmlLayer;
+          const customOverlays: any[] = customHtml ? ((layer as any).getCustomOverlays?.() ?? []) : [];
+          if (customHtml && Array.isArray((layer as any)._queryList)) {
+            (layer as any)._queryList.length = 0;
+          }
+          try { (map as any).removeLayer?.(layer); } catch { /* ignore */ }
+          for (const o of customOverlays) {
+            if (!o) continue;
+            if (!o.div) o.div = { style: {} };
+            o.draw = () => {};
+          }
+        }
       } catch { /* ignore */ }
       if (typeof map.destroy === 'function') {
         try { map.destroy(); } catch { /* ignore */ }
@@ -703,6 +717,25 @@ export function createV4Driver(
       if (isOverlayLikeLayer(l)) { callRaw('Map.removeOverlay', () => rawMap(map).removeOverlay(rawOf(l))); return; }
       const raw = rawMap(map);
       const rawLayer = unwrapTileWrapper(rawOf(l));
+      // CustomHtmlLayer（DOMLayer）在异步 layer 模块就绪前会把 setData 排进 _queryList，
+      // 模块加载后再 replay。若实例在就绪前已被移除（StrictMode 双挂载 / 快速卸载），
+      // _distory() 会把 config 置 null，replay 读到 null.config.coordinate 直接抛错。
+      // 移除时丢弃待执行队列；图层实例本身不会被复用，无需保留。
+      const customHtml = !!(rawLayer as any)?.isCustomHtmlLayer;
+      const customOverlays: any[] = customHtml ? ((rawLayer as any).getCustomOverlays?.() ?? []) : [];
+      if (customHtml && Array.isArray((rawLayer as any)._queryList)) {
+        (rawLayer as any)._queryList.length = 0;
+      }
+      // DOM 覆盖物的 draw() 在 nextTick 模式下会 setTimeout 再读 div.style / 再 draw。
+      // 图层销毁时 _distory() 会把 overlay.div 置 null，但已排队的定时器仍会执行，
+      // 读到 null.style 直接抛错。移除后给这些 overlay 留一个安全落点（dummy div + no-op draw）。
+      const neutralizeCustomOverlays = () => {
+        for (const o of customOverlays) {
+          if (!o) continue;
+          if (!o.div) o.div = { style: {} };
+          o.draw = () => {};
+        }
+      };
       if (typeof raw?.removeLayer === 'function') {
         try { raw.removeLayer(rawLayer); }
         catch (e) {
@@ -710,15 +743,20 @@ export function createV4Driver(
           // SDK 销毁后内部 `_removeVisualLayer` 已不可用，此时 removeLayer 会抛
           // `this._removeVisualLayer is not a function`。地图都销毁了，无需再移除图层，
           // 直接跳过（也不要误报成「能力不支持」）。
-          if (e instanceof TypeError && /_removeVisualLayer is not a function/.test(e.message)) return;
+          if (e instanceof TypeError && /_removeVisualLayer is not a function/.test(e.message)) {
+            neutralizeCustomOverlays();
+            return;
+          }
           reportCallFailure('Map.removeLayer', version, behavior, e);
         }
+        neutralizeCustomOverlays();
         return;
       }
       callRaw('Map.removeLayer', () => {
         if (typeof raw?.removeTileLayer === 'function') raw.removeTileLayer(rawLayer);
         else if (typeof raw?.removeOverlay === 'function') raw.removeOverlay(rawLayer);
       });
+      neutralizeCustomOverlays();
     },
     addTileLayer: (map, l) => callRaw('Map.addTileLayer', () => rawMap(map).addTileLayer(rawOf(l))),
     removeTileLayer: (map, l) => callRaw('Map.removeTileLayer', () => rawMap(map).removeTileLayer(rawOf(l))),

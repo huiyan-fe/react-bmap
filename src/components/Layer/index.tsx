@@ -17,6 +17,8 @@ export interface NormalLayerOptions {
 }
 export interface GeoJSONLayerOptions {
   dataSource?: unknown; reference?: string;
+  /** 数据版本号：提供时只比较它，完全不比较 dataSource 引用（大数据逃生舱） */
+  dataKey?: string | number;
   markerStyle?: unknown; polylineStyle?: unknown; polygonStyle?: unknown;
   minZoom?: number; maxZoom?: number; level?: number; visible?: boolean;
 }

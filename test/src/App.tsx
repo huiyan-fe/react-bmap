@@ -38,6 +38,7 @@ const PAGE_MAP: Record<string, React.ComponentType> = {
   'map-custom-area': MapCustomAreaPage,
   // 覆盖物
   marker: OverlayPages.MarkerPage,
+  'marker-memo': OverlayPages.MarkerMemoPage,
   'place-detail-overlay': OverlayPages.PlaceDetailPage,
   label: OverlayPages.LabelPage,
   polyline: OverlayPages.PolylinePage,
@@ -73,6 +74,7 @@ const PAGE_MAP: Record<string, React.ComponentType> = {
   'custom-control': ControlPages.CustomControlPage,
   // 图层
   'tile-layer': LayerPages.TileLayerPage,
+  'layer-data': LayerPages.LayerDataPage,
   'geojson-layer': LayerPages.GeoJSONLayerPage,
   'district-layer': LayerPages.DistrictLayerPage,
   'traffic-layer': LayerPages.TrafficLayerPage,

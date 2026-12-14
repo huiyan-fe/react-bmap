@@ -73,7 +73,8 @@ const layerPick: ApiProp[] = [
 ];
 // GeoJSON 数据类图层（FeatureLayer / FillLayer / PointIconLayer / PointShapeLayer）通用
 const layerData: ApiProp[] = [
-  { name: 'data', type: 'object', required: false, description: 'GeoJSON 数据源，变化时调用 setData()' },
+  { name: 'data', type: 'object', required: false, description: 'GeoJSON 数据源，默认按引用比较（O(1)），新引用才 setData()' },
+  { name: 'dataKey', type: 'string | number', required: false, description: '数据版本号：提供时只比较它，完全不比较 data 引用。适合 1w+ 要素原地复用大数据' },
   { name: 'idKey', type: 'string', required: false, description: '数据项唯一标识的属性 key' },
   { name: 'crs', type: 'string', required: false, description: '来源坐标系：BD09LL / BD09MC / GCJ02' },
   { name: 'selectedIndex', type: 'number', required: false, description: '选中数据的索引' },
@@ -575,7 +576,8 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'referCenter', type: 'Point', required: false, description: '参考中心点' },
   ],
   'geojson-layer': [
-    { name: 'dataSource', type: 'unknown', required: false, description: 'GeoJSON 数据源' },
+    { name: 'dataSource', type: 'unknown', required: false, description: 'GeoJSON 数据源，默认按引用比较，新引用才 setData()' },
+    { name: 'dataKey', type: 'string | number', required: false, description: '数据版本号：提供时只比较它，完全不比较 dataSource 引用' },
     { name: 'reference', type: 'string', required: false, description: '数据坐标系' },
     { name: 'markerStyle', type: 'unknown', required: false, description: '点样式' },
     { name: 'polylineStyle', type: 'unknown', required: false, description: '线样式' },
@@ -729,7 +731,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
   ],
 
   // ─── 数据可视化图层（4.0+ Visualization，2.1.0 新增）───
-  // 统一语义：构造期选项变化 → 重建图层；data 变化 → raw.setData()；事件用 VisualPickEvent。
+  // 统一语义：选项变化 → raw.setOptions；data 默认按引用比较（可传 dataKey）；事件用 VisualPickEvent。
   'heatmap-layer': [
     { name: '💡 版本', type: '—', required: false, description: '2.1.0 新增；4.0+（WebGL）可用，3.0 不支持' },
     ...layerData,

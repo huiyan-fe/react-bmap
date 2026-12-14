@@ -11,6 +11,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.2.0',
+    date: '2026-12-14',
+    changes: [
+      'feat(Layer)：工厂图层新增运行时更新通道——data/visible/level/style/zIndex/opacity 等变化不再整层重建；GeoJSONLayer、MVTLayer、DistrictLayer、NormalLayer、Tile/Pixel/Raster/WMS/WMTS/XYZ 按 SDK 实际 setter 接入；可视化图层选项变化合并为一次 raw.setOptions',
+      'feat：数据图层新增 dataKey prop，可只比较版本号、跳过 data 引用比较（适合 1w+ 要素原地复用）',
+      'perf：数据 diff 统一为 useLayerData——默认引用比较（O(1)），render 期间不再 JSON.stringify / stableStringify(data)；Overlay / Control / Layer / 可视化图层共用 memo 比较器，忽略事件回调身份变化（回调由外层 shell 保持最新）',
+      'perf：覆盖物 position / path 改为按引用触发 + 坐标线性比较，挂载时不再重复 setOverlayPosition / setOverlayPath；DeckglLayer 的 deckProps 改为运行时 setProps，不再序列化 layer 实例或重建 Deck',
+      'fix：DOMLayer 异步模块 replay 读 null.config、nextTick 定时器读 null.style 两处崩溃；TrackLine 改属性后残留孤儿车辆；FillLayer 描边（内部 attach LineLayer）样式切换不生效',
+      '注意：data 默认按引用比较，position / path 按坐标比较；三者都不支持原地修改，内容变化时请传新的对象/数组（大数据可传 dataKey）。事件回调由外层 shell 每次 render 刷新，memo 命中时仍能读到最新闭包',
+    ],
+  },
+  {
     version: '2.1.3',
     date: '2026-12-14',
     changes: [

@@ -10,11 +10,14 @@
  * 工厂内部统一处理：mount→create→add、unmount→remove、props change→setter。
  */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentType, MutableRefObject, ReactNode } from 'react';
 import { useMapContext } from '../context/MapContext';
 import { useOverlayTarget, OverlayTargetContext } from '../context/OverlayTargetContext';
 import type { OverlayTargetStore } from '../context/OverlayTargetContext';
 import { stableStringify } from '../utils/stableStringify';
+import { pointEquals, pointPathEquals } from '../utils/pointEquals';
+import { createPropsComparator } from './propsComparator';
+import { useLayerData } from './useLayerData';
 import { devWarn } from './debugWarn';
 import type { BMapDriver } from '../drivers/types';
 import type {
@@ -69,15 +72,19 @@ export interface OverlayComponentConfig<P> {
 export function createOverlayComponent<P extends { children?: ReactNode }>(
   config: OverlayComponentConfig<P>,
 ) {
-  const Comp = memo(function OverlayComponentImpl(props: P) {
+  type InnerProps = P & { __latest: MutableRefObject<P> };
+  const Inner = function OverlayComponentInner(props: InnerProps) {
     const { map, driver } = useMapContext();
     const target = useOverlayTarget();
     const ref = useRef<OverlayHandle | null>(null);
     // 挂载时从 SDK 实例读到的 option 默认值，prop 变回 undefined 时用它还原
     const optionBaselineRef = useRef<Record<string, unknown>>({});
-    // 保持对最新 props 的引用，供 create effect 读取。
-    const propsRef = useRef(props);
-    propsRef.current = props;
+    // 创建时已带入的 path / position：运行时 effect 首帧跳过，避免重复下发
+    const appliedPathRef = useRef<unknown>(null);
+    const appliedPositionRef = useRef<unknown>(null);
+    // Outer 每次 render 都会写入最新 props：即使 memo 命中、本组件不 render，
+    // 事件回调依然能读到最新闭包。
+    const propsRef = props.__latest;
 
     // ─── OverlayTargetContext store ───
     // 用 ref 持有当前 handle + 订阅者列表，store 对象身份永远稳定（只创建一次）。
@@ -125,6 +132,9 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
       const handle = config.factory(driver, factoryProps as P);
       if (!handle) return;
       ref.current = handle;
+      // 构造时已带上 path / position：记录一下，避免运行时 effect 首帧重复下发
+      if (config.pathProp) appliedPathRef.current = (propsRef.current as any)[config.pathProp];
+      if (config.positionProp) appliedPositionRef.current = (propsRef.current as any)[config.positionProp];
       // 立即写入 ref 并通知订阅者：子组件（如 ContextMenu）会同步重渲染，
       // 其 useLayoutEffect 在 cleanup 后会用新的 target 重新挂载。
       targetRef.current = handle;
@@ -243,30 +253,35 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
       }
         ref.current = null;
         targetRef.current = null;
+        appliedPathRef.current = null;
+        appliedPositionRef.current = null;
         notify();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [map, driver, target, ctorKey]);
 
     // ─── position 更新 ───
-    const posVal = config.positionProp ? props[config.positionProp] : undefined;
-    const posKey = useMemo(() => stableStringify(posVal), [posVal]);
+    // 与 path 同理：不做序列化，按引用触发 + 坐标比较；挂载时构造已带 position，首帧不重复下发。
+    const posVal = config.positionProp ? (props as any)[config.positionProp] : undefined;
     useEffect(() => {
-      if (ref.current && driver && posVal != null) {
-        driver.setOverlayPosition(ref.current, posVal as unknown as Point);
-      }
+      if (!ref.current || !driver || posVal == null) return;
+      if (pointEquals(appliedPositionRef.current as Point | null | undefined, posVal as Point)) return;
+      driver.setOverlayPosition(ref.current, posVal as unknown as Point);
+      appliedPositionRef.current = posVal;
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [driver, posKey]);
+    }, [driver, posVal]);
 
     // ─── path 更新 ───
-    const pathVal = config.pathProp ? props[config.pathProp] : undefined;
-    const pathKey = useMemo(() => stableStringify(pathVal), [pathVal]);
+    // 不做序列化：内联 path={[...]} 每次 render 都是新引用，stableStringify 长路径开销明显。
+    // 改为按引用触发 effect + 线性比较坐标，内容没变就跳过 setOverlayPath。
+    const pathVal = config.pathProp ? (props as any)[config.pathProp] : undefined;
     useEffect(() => {
-      if (ref.current && driver && pathVal != null) {
-        driver.setOverlayPath(ref.current, pathVal as Point[]);
-      }
+      if (!ref.current || !driver || pathVal == null) return;
+      if (pointPathEquals(appliedPathRef.current as Point[] | null | undefined, pathVal as Point[])) return;
+      driver.setOverlayPath(ref.current, pathVal as Point[]);
+      appliedPathRef.current = pathVal;
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [driver, pathKey]);
+    }, [driver, pathVal]);
 
     // ─── options 更新 ───
     // 用 useMemo 缓存快照对象：值不变时引用稳定，避免每次渲染重建对象 + 重跑 stableStringify。
@@ -329,8 +344,7 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
       (config.events ?? []).map(e => typeof props[e.prop]),
     );
-    const handlersRef = useRef<Record<string, unknown>>({});
-    (config.events ?? []).forEach(e => { handlersRef.current[e.prop] = props[e.prop]; });
+    const handlersRef = propsRef;
     useEffect(() => {
       if (!ref.current || !driver || !config.events) return;
       const unsubs: Array<() => void> = [];
@@ -356,7 +370,21 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
         {props.children}
       </OverlayTargetContext.Provider>
     );
-  });
+  };
+  const InnerMemo = memo(
+    Inner,
+    createPropsComparator<InnerProps>(config.events?.map(e => e.prop) ?? []),
+  );
+  InnerMemo.displayName = `${config.displayName || 'OverlayComponent'}Inner`;
+  const InnerAny = InnerMemo as unknown as ComponentType<any>;
+
+  // Outer 不 memo：每次父级 render 都刷新 __latest，memo 命中时内层不 render，
+  // 但事件回调仍能读到最新 props（避免 useCallback 换闭包后事件拿到旧值）。
+  const Comp = function OverlayComponent(props: P) {
+    const latest = useRef<P>(props);
+    latest.current = props;
+    return <InnerAny {...props} __latest={latest} />;
+  };
   Comp.displayName = config.displayName || 'OverlayComponent';
   return Comp;
 }
@@ -382,11 +410,11 @@ export interface ControlComponentConfig<P> {
 export function createControlComponent<P>(
   config: ControlComponentConfig<P>,
 ) {
-  const Comp = memo(function ControlComponentImpl(props: P) {
+  type InnerProps = P & { __latest: MutableRefObject<P> };
+  const Inner = function ControlComponentInner(props: InnerProps): null {
     const { map, driver } = useMapContext();
     const ref = useRef<ControlHandle | null>(null);
-    const propsRef = useRef(props);
-    propsRef.current = props;
+    const propsRef = props.__latest;
 
     const ctorKey = useMemo(
       () => config.ctorOnlyProps
@@ -464,8 +492,7 @@ export function createControlComponent<P>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
       (config.events ?? []).map(e => typeof (props as any)[e.prop]),
     );
-    const handlersRef = useRef<Record<string, unknown>>({});
-    (config.events ?? []).forEach(e => { handlersRef.current[e.prop] = (props as any)[e.prop]; });
+    const handlersRef = propsRef;
     useEffect(() => {
       if (!ref.current || !driver || !config.events) return;
       const unsubs: Array<() => void> = [];
@@ -480,7 +507,19 @@ export function createControlComponent<P>(
     }, [driver, eventKey, ctorKey]);
 
     return null;
-  });
+  };
+  const InnerMemo = memo(
+    Inner,
+    createPropsComparator<InnerProps>(config.events?.map(e => e.prop) ?? []),
+  );
+  InnerMemo.displayName = `${config.displayName || 'ControlComponent'}Inner`;
+  const InnerAny = InnerMemo as unknown as ComponentType<any>;
+
+  const Comp = function ControlComponent(props: P) {
+    const latest = useRef<P>(props);
+    latest.current = props;
+    return <InnerAny {...props} __latest={latest} />;
+  };
   Comp.displayName = config.displayName || 'ControlComponent';
   return Comp;
 }
@@ -526,33 +565,27 @@ export interface LayerComponentConfig<P> {
 export function createLayerComponent<P>(
   config: LayerComponentConfig<P>,
 ) {
-  const Comp = memo(function LayerComponentImpl(props: P) {
+  type InnerProps = P & { __latest: MutableRefObject<P> };
+  const Inner = function LayerComponentInner(props: InnerProps): null {
     const { map, driver } = useMapContext();
     const ref = useRef<LayerHandle | null>(null);
-    const cbRefs = useRef<Record<string, ((e: any) => void) | undefined>>({});
+    // Outer 每次 render 写入最新 props；memo 命中时事件同样能读到最新回调
+    const cbRefs = props.__latest;
 
     // setterProps / dataProp 变化走运行时更新；其余 props 变化才重建
     const [rebuildTick, setRebuildTick] = useState(0);
-    const appliedDataRef = useRef<unknown>(undefined);
     const appliedSetterKeysRef = useRef<Record<string, string>>({});
     const appliedStyleKeyRef = useRef<string>('');
     const appliedStyleValuesRef = useRef<Record<string, unknown>>({});
-
-    // 保持事件回调最新引用
-    if (config.events) {
-      for (const ev of config.events) {
-        cbRefs.current[ev.prop] = (props as any)[ev.prop];
-      }
-    }
 
     // 图层没有 setter 抽象（driver 只有 addLayer/removeLayer），props 变化只能靠重建生效。
     // 用值比较而不是引用比较：stableStringify 把函数折叠成 'fn'，所以内联的
     // tileLoadFunction / onclick 之类不会造成无意义的重建。
     // 例外：声明了 setterProps / dataProp 的 key 由运行时 setter 处理，不参与重建 key。
-    const { children: _keyChildren, ...restForKey } = props as any;
-    void _keyChildren;
+    const { __latest: _latest, children: _keyChildren, ...restForKey } = props as any;
+    void _latest; void _keyChildren;
     const skipKeyProps = new Set<string>();
-    if (config.dataProp) skipKeyProps.add(config.dataProp);
+    if (config.dataProp) { skipKeyProps.add(config.dataProp); skipKeyProps.add('dataKey'); }
     if (config.setterProps) for (const k of Object.keys(config.setterProps)) skipKeyProps.add(k);
     if (config.styleProps) for (const k of config.styleProps.props) skipKeyProps.add(k);
     const propsForKey: Record<string, unknown> = {};
@@ -568,11 +601,34 @@ export function createLayerComponent<P>(
     // props 真的变了必须造新实例，否则新配置永远不生效。
     const handleKeyRef = useRef<string | null>(null);
 
+    // dataProp 变化 → 优先 raw.setData：默认引用比较；传 dataKey 时只比较版本号。
+    const dataVal = config.dataProp ? (props as any)[config.dataProp] : undefined;
+    const layerData = useLayerData(dataVal, {
+      dataKey: config.dataProp ? (props as any).dataKey : undefined,
+      apply: (d) => {
+        const raw = ref.current?.raw as any;
+        const setter = config.dataSetter ?? 'setData';
+        if (typeof raw?.[setter] === 'function') {
+          try { raw[setter](d); } catch { /* ignore */ }
+        } else {
+          handleKeyRef.current = null;
+          setRebuildTick(t => t + 1);
+        }
+      },
+      // 数据被移除：SDK 没有「恢复空状态」的统一 setter，重建最稳妥
+      onRemove: () => {
+        handleKeyRef.current = null;
+        setRebuildTick(t => t + 1);
+      },
+    });
+
     useLayoutEffect(() => {
       if (!map || !driver) return;
-      const { children: _c2, ...rawLayer } = props as any; void _c2;
+      const { __latest: _l2, children: _c2, ...rawLayer } = props as any; void _l2; void _c2;
       const layerProps: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rawLayer)) { if (v !== undefined && v !== null) layerProps[k] = v; }
+      // dataKey 是 React 侧的数据版本号，不下发给 SDK
+      if (config.dataProp) delete layerProps.dataKey;
       let handle = config.reuseHandle && handleKeyRef.current === layerKey ? ref.current : null;
       if (!handle) {
         handle = config.factory(driver, layerProps as P);
@@ -597,12 +653,12 @@ export function createLayerComponent<P>(
       const unsubs: Array<() => void> = [];
       if (config.events && handle.raw) {
         for (const ev of config.events) {
-          unsubs.push(driver.addEventListener(handle, ev.sdk, (e: any) => cbRefs.current[ev.prop]?.(e)));
+          unsubs.push(driver.addEventListener(handle, ev.sdk, (e: any) => (cbRefs.current as any)[ev.prop]?.(e)));
         }
       }
 
       // 记录本次创建时已带上的数据 / setter 值，运行时 effect 首帧跳过重复下发
-      if (config.dataProp) appliedDataRef.current = (props as any)[config.dataProp];
+      if (config.dataProp && dataVal !== undefined) layerData.markApplied();
       if (config.setterProps) {
         const applied: Record<string, string> = {};
         for (const k of Object.keys(config.setterProps)) applied[k] = stableStringify((props as any)[k]);
@@ -620,37 +676,12 @@ export function createLayerComponent<P>(
         if (mountTimer) clearTimeout(mountTimer);
         if (mounted) (driver as any)[remove](map, handle);
         if (!config.reuseHandle) ref.current = null;
-        appliedDataRef.current = undefined;
         appliedSetterKeysRef.current = {};
         appliedStyleKeyRef.current = '';
         appliedStyleValuesRef.current = {};
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [map, driver, layerKey, rebuildTick]);
-
-    // dataProp 变化 → 优先 raw.setData（无 setter 时回退重建）
-    const dataVal = config.dataProp ? (props as any)[config.dataProp] : undefined;
-    useEffect(() => {
-      if (!config.dataProp || !ref.current) return;
-      if (dataVal === appliedDataRef.current) return;
-      if (dataVal === undefined) {
-        // 从「有数据」变为「无数据」：重建才能回到空状态
-        if (appliedDataRef.current !== undefined) {
-          handleKeyRef.current = null;
-          setRebuildTick(t => t + 1);
-        }
-        return;
-      }
-      const raw = ref.current.raw as any;
-      const setter = config.dataSetter ?? 'setData';
-      if (typeof raw?.[setter] === 'function') {
-        try { raw[setter](dataVal); appliedDataRef.current = dataVal; } catch { /* ignore */ }
-      } else {
-        handleKeyRef.current = null;
-        setRebuildTick(t => t + 1);
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [dataVal]);
 
     // setterProps 变化 → 调对应 setter（缺失时回退重建）
     const setterKey = config.setterProps
@@ -728,7 +759,19 @@ export function createLayerComponent<P>(
     }, [styleKey]);
 
     return null;
-  });
+  };
+  const InnerMemo = memo(
+    Inner,
+    createPropsComparator<InnerProps>(config.events?.map(e => e.prop) ?? []),
+  );
+  InnerMemo.displayName = `${config.displayName || 'LayerComponent'}Inner`;
+  const InnerAny = InnerMemo as unknown as ComponentType<any>;
+
+  const Comp = function LayerComponent(props: P) {
+    const latest = useRef<P>(props);
+    latest.current = props;
+    return <InnerAny {...props} __latest={latest} />;
+  };
   Comp.displayName = config.displayName || 'LayerComponent';
   return Comp;
 }

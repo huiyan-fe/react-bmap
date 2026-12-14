@@ -1,5 +1,5 @@
 /** TrackLine 测试页 — v4+ 轨迹线（命令式播放控制）。 */
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Map, TrackLine, useCapabilities } from '@baidumap/react-bmap';
 import type { TrackLineRef } from '@baidumap/react-bmap';
 import { BEIJING } from '../../TestProvider';
@@ -18,7 +18,8 @@ export function TrackLinePage() {
   const ref = useRef<TrackLineRef>(null);
   const events = useEventLog();
 
-  const data = trackData(40);
+  // data 默认按引用比较：必须保持引用稳定，否则进度事件触发的 re-render 会反复 setData
+  const data = useMemo(() => trackData(40), []);
   const movePoint = {
     type: 'ground',
     url: 'https://jsapi-demo.bj.bcebos.com/images/markers/car.png',
