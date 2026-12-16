@@ -135,6 +135,8 @@ export const FillLayer = memo(function FillLayer(props: FillLayerProps) {
   const layerData = useLayerData(data, {
     dataKey: props.dataKey,
     apply: (d) => { try { rawRef.current?.setData?.(d, setDataParamsRef.current); } catch { /* noop */ } },
+    // data 有值 → undefined：清空图层，保持声明式语义
+    onRemove: () => { try { rawRef.current?.clearData?.(); } catch { /* noop */ } },
   });
 
   // ctorKey 只含真正的构造期选项；style 与 visible/opacity/zIndex/minZoom/maxZoom 都走运行时更新，不进 ctorKey

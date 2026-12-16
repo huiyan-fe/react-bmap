@@ -139,6 +139,8 @@ export const TrackLine = forwardRef<TrackLineRef, TrackLineProps>(function Track
   const layerData = useLayerData(props.data as object | undefined, {
     dataKey: props.dataKey,
     apply: (d) => { try { (handleRef.current?.raw as any)?.setData?.(d, props.setDataParams); } catch { /* noop */ } },
+    // data 有值 → undefined：清空图层（clearData 内部会 stop 并清掉车辆），保持声明式语义
+    onRemove: () => { try { (handleRef.current?.raw as any)?.clearData?.(); } catch { /* noop */ } },
   });
 
   const ctorKey = stableStringify(TRACK_KEYS.map((k) => (props as Record<string, unknown>)[k]));

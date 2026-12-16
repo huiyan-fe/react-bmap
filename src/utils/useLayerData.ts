@@ -5,6 +5,8 @@
  * 调用方可以传 dataKey 自行管理版本号：只比较 dataKey，完全不看 data 引用。
  *
  * 约定：创建图层时如果已经 setData 过，创建逻辑要调用 markApplied()，避免首帧重复下发。
+ * data 从有值变为 undefined 时触发 onRemove：数据图层统一清空（raw.clearData()），
+ * 避免「工厂图层变空、手写/可视化图层保留旧数据」的语义分裂。
  */
 import { useEffect, useRef } from 'react';
 

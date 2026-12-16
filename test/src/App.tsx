@@ -103,7 +103,6 @@ const PAGE_MAP: Record<string, React.ComponentType> = {
   'bar-layer': LayerPages.BarLayerPage,
   'fly-line-layer': LayerPages.FlyLineLayerPage,
   'track-line': LayerPages.TrackLinePage,
-  'track-line-demo': LayerPages.TrackLineDemoPage,
   'deckgl-layer': LayerPages.DeckglLayerPage,
   'threejs-layer': LayerPages.ThreejsLayerPage,
   'webgl-custom-layer': LayerPages.WebGLCustomLayerPage,

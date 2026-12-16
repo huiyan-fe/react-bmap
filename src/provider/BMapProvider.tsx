@@ -76,11 +76,25 @@ export function BMapProvider({
   // 避免用户传内联对象 globalConfig={{...}} 时每次渲染都重建 driver。
   const globalConfigKey = stableStringify(globalConfig);
 
+  // 当前 state 对应哪一份加载配置。配置变化时，即使 effect 还没跑，也先在渲染阶段
+  // 把旧 driver 藏起来：否则子树会拿 ak/version 变化前的 driver 渲染新 props，短暂错配。
+  const configKey = stableStringify({
+    components, protocol, timeout, globalConfigKey, unsupportedBehavior,
+  });
+  const readyConfigKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (typeof window === 'undefined') return; // SSR
 
     let cancelled = false;
     const my = ++generationRef.current;
+
+    // 配置变化会重新加载：先回到 loading，避免旧 driver 被新配置的子树继续使用。
+    setState(prev => (
+      prev.status === 'loading' && prev.driver === null && prev.error === null
+        ? prev
+        : { status: 'loading', driver: null, version, error: null }
+    ));
 
     loadJSAPI(components, {
       protocol,
@@ -91,6 +105,7 @@ export function BMapProvider({
       .then(({ rawSDK, version: real }) => {
         if (cancelled || my !== generationRef.current) return;
         const driver = createDriver(real, rawSDK, { unsupportedBehavior });
+        readyConfigKeyRef.current = configKey;
         setState({ status: 'ready', driver, version: real, error: null });
       })
       .catch((err: unknown) => {
@@ -119,8 +134,15 @@ export function BMapProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [components, protocol, timeout, globalConfigKey, unsupportedBehavior]);
 
-  if (state.status === 'loading') return <>{fallback}</>;
-  if (state.status === 'error') return <>{errorFallback}</>;
+  // 配置已经变化、但新 SDK 还没 ready：渲染阶段就屏蔽旧 driver（effect 里再同步 state）。
+  const effectiveState: BMapContextValue = (
+    state.status === 'ready' && readyConfigKeyRef.current !== configKey
+      ? { status: 'loading', driver: null, version, error: null }
+      : state
+  );
 
-  return <BMapContext.Provider value={state}>{children}</BMapContext.Provider>;
+  if (effectiveState.status === 'loading') return <>{fallback}</>;
+  if (effectiveState.status === 'error') return <>{errorFallback}</>;
+
+  return <BMapContext.Provider value={effectiveState}>{children}</BMapContext.Provider>;
 }

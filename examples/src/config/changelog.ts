@@ -11,6 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.2.1',
+    date: '2026-12-16',
+    changes: [
+      'fix(Map)：customArea 从对象切到 false / 移除 prop 时，先恢复 mapStyleV2 ?? mapStyle ?? 空样式，再以空区域清除区域个性化；能力矩阵补注册 Map.setCustomArea，4.0 不再误报 unsupported',
+      'fix(BMapProvider)：ak / version / serviceHost / language / plugins / globalConfig 等加载配置变化时立即回到 loading，不再把旧 driver 短暂暴露给使用新配置的子树',
+      'perf(Overlay)：覆盖物挂载时不再重复调用 setOverlayOptions / showOverlay，1000 个 Marker 可少约 2000 次多余 SDK 调用',
+      'fix(Layer)：data 从有值变为 undefined 时统一 clearData()（工厂图层、可视化图层、Line/Fill/PointIcon/PointShape/Feature/DOM/TrackLine），避免部分图层保留旧数据；TrackLine 同时停止播放并清除车辆',
+      'fix(PointIconLayer / PointShapeLayer)：style 变化走运行时 setStyleOptions，不再整层重建；删除某个 style 键时回退重建恢复默认值；修正 PointShape shapeType 枚举与描边（strokeWeight > 0 才显示）说明',
+      'fix(pkg)：exports 增加 ./package.json，支持 require("@baidumap/react-bmap/package.json")',
+      'test：补齐 10 个 service / raw hook 专项测试，test-presence allowlist 清空',
+    ],
+  },
+  {
     version: '2.2.0',
     date: '2026-12-14',
     changes: [
@@ -31,15 +44,6 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
   {
     version: '2.1.2',
-    date: '2026-12-11',
-    changes: [
-      'fix(Map)：displayOptions 随地图构造选项下发，修复进入页面时先显示 POI/建筑再隐藏的闪烁；poi 开关自动同步 poiText/poiIcon（SDK 运行时只认这两项）',
-      'perf(Map)：mapStyle / mapStyleV2 / displayOptions 改为浅比较去重，内联对象在 re-render 时不再重复调用 setMapStyle / setDisplayOptions',
-      'test：新增「Map 样式去重（性能）」测试页与 v4Driver displayOptions 归一化单测',
-    ],
-  },
-  {
-    version: '2.1.1',
     date: '2026-12-11',
     changes: [
       'fix(Map)：displayOptions 随地图构造选项下发，修复进入页面时先显示 POI/建筑再隐藏的闪烁；poi 开关自动同步 poiText/poiIcon（SDK 运行时只认这两项）',

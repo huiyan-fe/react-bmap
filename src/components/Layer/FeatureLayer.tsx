@@ -52,6 +52,8 @@ export const FeatureLayer = memo(function FeatureLayer(props: FeatureLayerProps)
   const layerData = useLayerData(data, {
     dataKey: props.dataKey,
     apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+    // data 有值 → undefined：清空图层，保持声明式语义
+    onRemove: () => { try { rawRef.current?.clearData?.(); } catch { /* noop */ } },
   });
 
   // create + add（constructor 选项变化时重建）

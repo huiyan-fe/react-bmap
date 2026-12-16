@@ -168,19 +168,19 @@ registerDemo('point-shape-layer', {
     <MapContainer center={C} zoom={11} style={{ height: '100%' }}>
       <PointShapeLayer
         idKey="id"
-        style={{ shapeType: 1, size: 40, color: '#1890ff', opacity: 1, strokeColor: '#fff', strokeWeight: 0, rotation: 0 } as any}
+        style={{ shapeType: 0, size: 40, color: '#1890ff', opacity: 1, strokeColor: '#fff', strokeWeight: 2, rotation: 0 } as any}
         data={POINT_DATA as any}
       />
     </MapContainer>
   ),
   code: `import { Map, PointShapeLayer } from '@baidumap/react-bmap';
 
-// shapeType: 1=圆形 2=三角形 3=方形 4=菱形 5=六边形 7=五角星
+// shapeType: 0=圆形 1=方形 2=三角形 3=菱形 4=十字 5=箭头 7=星形 9=水滴
 const data = { type: 'FeatureCollection', features: [...] };
 
 <Map center={{ lng: 116.404, lat: 39.915 }} zoom={11}>
   <PointShapeLayer idKey="id"
-    style={{ shapeType: 1, size: 40, color: '#1890ff' }}
+    style={{ shapeType: 0, size: 40, color: '#1890ff', strokeColor: '#fff', strokeWeight: 2 }}
     data={data} />
 </Map>`,
 });

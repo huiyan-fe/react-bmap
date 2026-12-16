@@ -116,6 +116,26 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
       config.ctorOnlyProps ? config.ctorOnlyProps.map(k => (props as any)[k]) : [],
     );
 
+    // ─── options / visible 的已应用快照 ───
+    // 这些 hook 提到创建 effect 之前：创建时已经把 optionProps / visible 下发到新实例，
+    // 运行时 effect 首帧按快照跳过，避免每个 overlay 挂载时多一次 setOverlayOptions / showOverlay。
+    const optSnapshot = useMemo<Record<string, unknown>>(
+      () => config.optionProps
+        ? config.optionProps.reduce<Record<string, unknown>>((acc, k) => {
+            if (props[k] !== undefined) acc[k] = props[k];
+            return acc;
+          }, {})
+        : {},
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      config.optionProps ? config.optionProps.map(k => props[k]) : [],
+    );
+    const optKey = useMemo(() => stableStringify(optSnapshot), [optSnapshot]);
+    const appliedOptKeysRef = useRef<string[]>([]);
+    const appliedOptKeyRef = useRef<string | null>(null);
+    // 与 SDK 语义对齐：visible 只有 false 表示隐藏，undefined / true 都算显示
+    const visible = (props as any).visible as unknown;
+    const appliedVisibleRef = useRef<boolean>(visible !== false);
+
     // ─── 创建 ───
     useLayoutEffect(() => {
       if (!map || !driver) return;
@@ -175,10 +195,17 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
         if (Object.keys(initOpts).length > 0) {
           driver.setOverlayOptions(handle, initOpts);
         }
+        // 新实例的构造/首帧值已应用，options effect 首帧跳过
+        appliedOptKeysRef.current = Object.keys(initOpts);
+        appliedOptKeyRef.current = optKey;
       }
       // 同步设置 visible（ctorOnlyProps 变化也会走这里，确保新实例可见性正确）
       if (factoryProps.visible === false) {
         driver.hideOverlay(handle);
+        appliedVisibleRef.current = false;
+      } else {
+        // 未显式隐藏的实例在 SDK 里默认就是可见的
+        appliedVisibleRef.current = true;
       }
       // Marker3D SDK bug: 首次 addOverlay 后 size/shape 不渲染（shape/size 无 setter）。
       // 同一实例 removeOverlay+addOverlay 也不生效——SDK 构造时捕获 WebGL 状态，
@@ -212,9 +239,14 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
               if (Object.keys(initOpts).length > 0) {
                 driver.setOverlayOptions(newHandle, initOpts);
               }
+              appliedOptKeysRef.current = Object.keys(initOpts);
+              appliedOptKeyRef.current = optKey;
             }
             if (factoryProps.visible === false) {
               driver.hideOverlay(newHandle);
+              appliedVisibleRef.current = false;
+            } else {
+              appliedVisibleRef.current = true;
             }
             // 通知事件订阅 effect 重新绑到新实例上
             setInstanceVersion(v => v + 1);
@@ -284,21 +316,10 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
     }, [driver, pathVal]);
 
     // ─── options 更新 ───
-    // 用 useMemo 缓存快照对象：值不变时引用稳定，避免每次渲染重建对象 + 重跑 stableStringify。
-    const optSnapshot = useMemo<Record<string, unknown>>(
-      () => config.optionProps
-        ? config.optionProps.reduce<Record<string, unknown>>((acc, k) => {
-            if (props[k] !== undefined) acc[k] = props[k];
-            return acc;
-          }, {})
-        : {},
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      config.optionProps ? config.optionProps.map(k => props[k]) : [],
-    );
-    const optKey = useMemo(() => stableStringify(optSnapshot), [optSnapshot]);
-    const appliedOptKeysRef = useRef<string[]>([]);
     useEffect(() => {
       if (!ref.current || !driver || !config.optionProps) return;
+      // 创建 effect 已按当前 optKey 给实例下发过 options；首帧/重建首帧都跳过。
+      if (appliedOptKeyRef.current === optKey) return;
       const nextKeys = Object.keys(optSnapshot);
       // props 从有值变 undefined 时快照里就没有这个 key，setOverlayOptions 拿不到任何信息，
       // driver 的 setter 分支都是 typeof 判断、传 undefined 也是 no-op。
@@ -327,15 +348,19 @@ export function createOverlayComponent<P extends { children?: ReactNode }>(
       if (nextKeys.length > 0) {
         driver.setOverlayOptions(ref.current, optSnapshot);
       }
+      appliedOptKeyRef.current = optKey;
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [driver, optKey]);
 
     // ─── 可见性（show/hide，Overlay 基类方法） ───
-    const visible = (props as any).visible;
+    // 创建 effect 已把新实例设为正确可见性：首帧/重建首帧按布尔快照跳过。
     useEffect(() => {
       if (!ref.current || !driver) return;
-      if (visible === false) driver.hideOverlay(ref.current);
-      else driver.showOverlay(ref.current);
+      const isVisible = visible !== false;
+      if (appliedVisibleRef.current === isVisible) return;
+      if (isVisible) driver.showOverlay(ref.current);
+      else driver.hideOverlay(ref.current);
+      appliedVisibleRef.current = isVisible;
     }, [driver, visible]);
 
     // ─── overlay 级事件订阅 ───
@@ -615,8 +640,13 @@ export function createLayerComponent<P>(
           setRebuildTick(t => t + 1);
         }
       },
-      // 数据被移除：SDK 没有「恢复空状态」的统一 setter，重建最稳妥
+      // 数据被移除：优先 clearData 就地清空（保留图层实例与事件绑定）；
+      // 老版本实例没有 clearData 时重建为空图层。
       onRemove: () => {
+        const raw = ref.current?.raw as any;
+        if (typeof raw?.clearData === 'function') {
+          try { raw.clearData(); return; } catch { /* 回退重建 */ }
+        }
         handleKeyRef.current = null;
         setRebuildTick(t => t + 1);
       },

@@ -15,6 +15,8 @@ const V4_MAP_VIEW: Capability[] = [
   'Map.flyTo', 'Map.setHeading', 'Map.getHeading', 'Map.setTilt', 'Map.getTilt',
   'Map.startViewAnimation', 'Map.pauseViewAnimation', 'Map.continueViewAnimation', 'Map.cancelViewAnimation',
   'Map.restrictBounds', 'Map.setDisplayOptions', 'Map.setOptions',
+  // 区域个性化：4.0+ 才有，3.0 的 Map 没有 setCustomArea
+  'Map.setCustomArea',
   'Map.enableRotate', 'Map.disableRotate', 'Map.enableTilt', 'Map.disableTilt',
   'Map.enableRotateGestures', 'Map.disableRotateGestures',
   'Map.enableTiltGestures', 'Map.disableTiltGestures',

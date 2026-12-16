@@ -10,7 +10,7 @@ function setup(opts: { withSetOptions?: boolean } = {}) {
   const driver = makeFakeDriver({ loaded: true });
   const raws: Array<Record<string, any>> = [];
   driver.createPointLayer = vi.fn(() => {
-    const raw: Record<string, any> = {};
+    const raw: Record<string, any> = { setData: vi.fn(), clearData: vi.fn() };
     if (opts.withSetOptions !== false) raw.setOptions = vi.fn();
     raws.push(raw);
     return { __brand: 'LayerHandle', kind: 'custom', raw };
@@ -71,5 +71,16 @@ describe('可视化图层运行期选项', () => {
     rerender(<PointLayer fillColor="#ff4d4f" />);
     expect(raws.length).toBe(1);
     expect(raws[0].setOptions).toHaveBeenCalledWith({ fillColor: '#ff4d4f' });
+  });
+
+  it('data 从有值变为 undefined → clearData，不重建', () => {
+    const { driver, raws } = setup();
+    const data = { type: 'FeatureCollection', features: [] };
+    const { rerender } = renderInMapContext(<PointLayer data={data} />, { driver });
+
+    rerender(<PointLayer />);
+    expect(raws.length).toBe(1);
+    expect(raws[0].clearData).toHaveBeenCalledTimes(1);
+    expect(driver.removeLayer).not.toHaveBeenCalled();
   });
 });

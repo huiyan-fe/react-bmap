@@ -12,7 +12,7 @@
  * />
  * ```
  */
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLatest } from '../../utils/useLatest';
 import { useLayerData } from '../../utils/useLayerData';
@@ -94,11 +94,16 @@ export const PointIconLayer = memo(function PointIconLayer(props: PointIconLayer
   const layerData = useLayerData(data, {
     dataKey: props.dataKey,
     apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+    // data 有值 → undefined：清空图层，保持声明式语义
+    onRemove: () => { try { rawRef.current?.clearData?.(); } catch { /* noop */ } },
   });
 
-  // style + constructor 选项变化时重建
+  // style 走运行时 setStyleOptions（与 FillLayer / LineLayer 对齐）；只有实例缺少该方法时才重建
+  const [styleFallbackTick, setStyleFallbackTick] = useState(0);
+  const appliedStyleKeyRef = useRef<string | null>(null);
+  const appliedStyleKeysRef = useRef<string[]>([]);
   const styleKey = style ? JSON.stringify(style) : '';
-  const ctorKey = `${isFlat ?? ''}|${isFixed ?? ''}|${idKey ?? ''}|${crs ?? ''}|${selectedIndex ?? ''}|${selectedColor ?? ''}|${visible ?? ''}|${opacity ?? ''}|${minZoom ?? ''}|${maxZoom ?? ''}|${zIndex ?? ''}|${enablePicked ?? ''}|${autoSelect ?? ''}|${popEvent ?? ''}|${pickWidth ?? ''}|${pickHeight ?? ''}|${styleKey}`;
+  const ctorKey = `${isFlat ?? ''}|${isFixed ?? ''}|${idKey ?? ''}|${crs ?? ''}|${selectedIndex ?? ''}|${selectedColor ?? ''}|${visible ?? ''}|${opacity ?? ''}|${minZoom ?? ''}|${maxZoom ?? ''}|${zIndex ?? ''}|${enablePicked ?? ''}|${autoSelect ?? ''}|${popEvent ?? ''}|${pickWidth ?? ''}|${pickHeight ?? ''}|${styleFallbackTick}`;
 
   useLayoutEffect(() => {
     if (!map || !driver) return;
@@ -124,6 +129,8 @@ export const PointIconLayer = memo(function PointIconLayer(props: PointIconLayer
     const handle = driver.createPointIconLayer(opts);
     if (!handle) return;
     rawRef.current = (handle as any).raw;
+    appliedStyleKeyRef.current = styleKey;
+    appliedStyleKeysRef.current = style ? Object.keys(style) : [];
     driver.addLayer(map, handle);
 
     // 绑定图层事件：handler 走 handlersRef 读最新，绑定一次，随图层重建（ctorKey）重绑
@@ -149,9 +156,36 @@ export const PointIconLayer = memo(function PointIconLayer(props: PointIconLayer
       }
       driver.removeLayer(map, handle);
       rawRef.current = null;
+      appliedStyleKeyRef.current = null;
+      appliedStyleKeysRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
+
+  // style 变化 → raw.setStyleOptions（不重建）；实例不支持 / 删除某个样式键时回退重建
+  useEffect(() => {
+    if (!rawRef.current) return;
+    if (appliedStyleKeyRef.current === styleKey) return;
+    const nextKeys = style ? Object.keys(style) : [];
+    // SDK 的 setStyleOptions 是浅合并：删掉某个键时旧值会残留，只能整层重建回默认样式
+    const removedKey = appliedStyleKeysRef.current.some((k) => !nextKeys.includes(k));
+    if (!style || removedKey) {
+      setStyleFallbackTick(t => t + 1);
+      return;
+    }
+    const raw = rawRef.current;
+    if (typeof raw.setStyleOptions === 'function') {
+      try {
+        raw.setStyleOptions(style);
+        raw.doOnceDraw?.();
+        appliedStyleKeyRef.current = styleKey;
+        appliedStyleKeysRef.current = nextKeys;
+      } catch { /* ignore，下次 styleKey 变化再试 */ }
+    } else {
+      setStyleFallbackTick(t => t + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleKey]);
 
   return null;
 });

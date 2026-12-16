@@ -22,7 +22,7 @@ function setup() {
   const raws: Array<Record<string, any>> = [];
   const movePoint = { remove: vi.fn() };
   driver.createTrackLine = vi.fn(() => {
-    const raw = { setData: vi.fn(), stop: vi.fn(), getMovePoint: vi.fn(() => movePoint) };
+    const raw = { setData: vi.fn(), clearData: vi.fn(), stop: vi.fn(), getMovePoint: vi.fn(() => movePoint) };
     raws.push(raw);
     return { __brand: 'LayerHandle', kind: 'custom', raw };
   });
@@ -59,12 +59,37 @@ describe('TrackLine 挂载与清理', () => {
     expect(driver.addLayer).toHaveBeenCalledTimes(1);
   });
 
+
+  it('getMovePoint 返回 null（SDK 变更/未创建）时卸载不抛', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createTrackLine = vi.fn(() => ({
+      __brand: 'LayerHandle',
+      kind: 'custom',
+      raw: { setData: vi.fn(), stop: vi.fn(), getMovePoint: vi.fn(() => null) },
+    }));
+    const { unmount } = renderInMapContext(<TrackLine data={DATA} />, { driver });
+    vi.runAllTimers();
+    expect(() => unmount()).not.toThrow();
+    expect(driver.removeLayer).toHaveBeenCalledTimes(1);
+  });
+
   it('挂载前就卸载：不会 addLayer', () => {
     const { driver } = setup();
     const { unmount } = renderInMapContext(<TrackLine data={DATA} />, { driver });
     unmount();
     vi.runAllTimers();
     expect(driver.addLayer).not.toHaveBeenCalled();
+    expect(driver.removeLayer).not.toHaveBeenCalled();
+  });
+
+  it('data 从有值变为 undefined → clearData，不重建', () => {
+    const { driver, raws } = setup();
+    const { rerender } = renderInMapContext(<TrackLine data={DATA} />, { driver });
+    vi.runAllTimers();
+
+    rerender(<TrackLine />);
+    expect(raws.length).toBe(1);
+    expect(raws[0].clearData).toHaveBeenCalledTimes(1);
     expect(driver.removeLayer).not.toHaveBeenCalled();
   });
 });

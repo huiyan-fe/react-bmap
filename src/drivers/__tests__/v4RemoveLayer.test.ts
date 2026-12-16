@@ -48,4 +48,27 @@ describe('v4Driver.removeLayer 清理异步排队', () => {
     overlay.draw();
     expect(originalDraw).not.toHaveBeenCalled();
   });
+
+  it('SDK 销毁顺序导致 _removeVisualLayer is not a function：不抛出', () => {
+    const map = {
+      __brand: 'map',
+      raw: { removeLayer: vi.fn(() => { throw new TypeError('this._removeVisualLayer is not a function'); }) },
+    } as any;
+    const layer = { __brand: 'LayerHandle', kind: 'custom', raw: {} } as any;
+    expect(() => driver.removeLayer(map, layer)).not.toThrow();
+  });
+
+  it('其它 removeLayer 异常：reportCallFailure 不应把异常继续抛给调用方', () => {
+    const map = {
+      __brand: 'map',
+      raw: { removeLayer: vi.fn(() => { throw new Error('boom'); }) },
+    } as any;
+    const layer = { __brand: 'LayerHandle', kind: 'custom', raw: {} } as any;
+    expect(() => driver.removeLayer(map, layer)).not.toThrow();
+  });
+
+  it('CustomHtmlLayer 没有 getCustomOverlays（SDK 变更）时移除不抛', () => {
+    const { map, layer } = handles({ isCustomHtmlLayer: true, _queryList: [] });
+    expect(() => driver.removeLayer(map, layer)).not.toThrow();
+  });
 });

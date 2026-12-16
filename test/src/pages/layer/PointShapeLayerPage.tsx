@@ -10,14 +10,16 @@ import { Map, PointShapeLayer, useCapabilities } from '@baidumap/react-bmap';
 import type { PointShapeStyle } from '@baidumap/react-bmap';
 import { BEIJING } from '../../TestProvider';
 
-// shapeType: 1=圆形 2=三角形 3=方形 4=菱形 5=六边形 7=五角星
+// shapeType 与 SDK 一致：0=圆形 1=方形 2=三角形 3=菱形 4=十字 5=箭头 6=箭头尾 7=星形 9=水滴
 const SHAPES = [
-  { label: '1', type: 1 },
-  { label: '2', type: 2 },
-  { label: '3', type: 3 },
-  { label: '4', type: 4 },
-  { label: '5', type: 5 },
-  { label: '7', type: 7 },
+  { label: '0 圆形', type: 0 },
+  { label: '1 方形', type: 1 },
+  { label: '2 三角形', type: 2 },
+  { label: '3 菱形', type: 3 },
+  { label: '4 十字', type: 4 },
+  { label: '5 箭头', type: 5 },
+  { label: '7 星形', type: 7 },
+  { label: '9 水滴', type: 9 },
 ];
 
 const COLORS = ['#1890ff', '#52c41a', '#fa8c16', '#ff4d4f', '#722ed1'];
@@ -41,7 +43,7 @@ export function PointShapeLayerPage() {
   const [color, setColor] = useState(COLORS[0]);
   const [opacity, setOpacity] = useState(1);
   const [strokeColor, setStrokeColor] = useState('#ffffff');
-  const [strokeWeight, setStrokeWeight] = useState(0);
+  const [strokeWeight, setStrokeWeight] = useState(2);
   const [rotation, setRotation] = useState(0);
 
   const style = useMemo<PointShapeStyle>(() => ({
@@ -135,6 +137,7 @@ export function PointShapeLayerPage() {
         <section>
           <h3>strokeWeight: {strokeWeight}px</h3>
           <input type="range" min={0} max={10} value={strokeWeight} onChange={e => setStrokeWeight(Number(e.target.value))} className="full-width" />
+          <p className="muted small">0 表示不显示描边，只改 strokeColor 看不出变化；shapeType 5/6（箭头）SDK 内部不渲染描边。</p>
         </section>
 
         <section>
@@ -145,7 +148,7 @@ export function PointShapeLayerPage() {
         <section>
           <h3>动作</h3>
           <div className="btn-group" style={{ flexWrap: 'wrap' }}>
-            <button style={{ fontSize: 11 }} onClick={() => { setVisible(true); setShapeIdx(0); setSize(20); setColor(COLORS[0]); setOpacity(1); setStrokeColor('#ffffff'); setStrokeWeight(0); setRotation(0); }}>reset all</button>
+            <button style={{ fontSize: 11 }} onClick={() => { setVisible(true); setShapeIdx(0); setSize(20); setColor(COLORS[0]); setOpacity(1); setStrokeColor('#ffffff'); setStrokeWeight(2); setRotation(0); }}>reset all</button>
           </div>
         </section>
 
@@ -156,7 +159,7 @@ export function PointShapeLayerPage() {
   <PointShapeLayer
     idKey="id"
     style={{
-      shapeType: 2,  // 圆形
+      shapeType: 0,  // 圆形
       size: 20,
       color: '#1890ff',
       opacity: 1,

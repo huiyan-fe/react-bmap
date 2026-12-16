@@ -62,7 +62,10 @@ export interface MapProps {
   defaultZoom?: number;
   defaultHeading?: number;
   defaultTilt?: number;
-  // SDK MapOptions 透传（除受控字段）
+  // SDK MapOptions 透传（除受控字段）。
+  // **constructor-only**：只在创建地图时传给 `new BMap.Map(container, options)`，
+  // 之后 options 变化会被静默忽略（SDK 没有对应的运行时 setter 协议）。
+  // 需要换 options 时，给 <Map> 传一个新的 key 让 React 重建地图实例。
   options?: Record<string, unknown>;
   // 显示元素配置（仅 4.0+ 生效，低版本 noop+warn）
   displayOptions?: DisplayOptions;
@@ -78,7 +81,9 @@ export interface MapProps {
    * 只在指定多边形区域内应用一套个性化样式，区域外维持全局样式。
    * setCustomArea 依赖全局个性化管线，应用前组件会先调用一次 setMapStyle（默认空样式，可用 globalStyle 覆盖）。
    * 首帧随地图创建同步下发（在 tilesloaded 暴露 map 之前），避免「先默认建筑样式再切区域个性化」的闪烁。
-   * 从对象切到 false：SDK 无官方清除 API，组件会对上一次区域重新下发空样式（styleJson: []）使其恢复默认渲染。
+   * 从对象切到 false（或移除 prop）时：SDK 无官方清除 API，组件先恢复全局样式
+   * （mapStyleV2 ?? mapStyle ?? { styleJson: [] }），再对空区域下发同一份样式，
+   * 使 worker 区域列表清空，达到「取消个性化」的效果。
    */
   customArea?: MapCustomArea | false;
   /**
@@ -611,11 +616,25 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
         lastCustomAreaRef.current = customArea.area;
         lastCustomAreaKeyRef.current = customAreaKey;
       } catch { /* v3 不支持 */ }
-    } else if (customArea === false && lastCustomAreaRef.current) {
+    } else if (lastCustomAreaRef.current) {
+      // customArea 从对象切到 false / undefined：恢复用户全局样式。
+      // SDK 没有官方清除 API，但 `area: []` + 恢复后的全局样式会让 worker 区域列表为空，
+      // 等效于移除区域个性化；同时仍把全局样式带上，兼容某些版本不认空区域的情况。
+      const restoreStyle = mapStyleV2 ?? mapStyle ?? { styleJson: [] };
       try {
-        driver.setCustomArea(map, { area: lastCustomAreaRef.current, style: { styleJson: [] } });
-        lastCustomAreaKeyRef.current = customAreaKey;
+        if (mapStyleV2 !== undefined) {
+          driver.setMapStyleV2(map, mapStyleV2);
+          lastMapStyleV2Ref.current = mapStyleV2;
+        } else {
+          driver.setMapStyle(map, mapStyle ?? { styleJson: [] });
+          lastMapStyleRef.current = mapStyle;
+        }
       } catch { /* v3 不支持 */ }
+      try {
+        driver.setCustomArea(map, { area: [], style: restoreStyle });
+      } catch { /* v3 不支持 */ }
+      lastCustomAreaRef.current = null;
+      lastCustomAreaKeyRef.current = customAreaKey;
     } else {
       lastCustomAreaKeyRef.current = customAreaKey;
     }

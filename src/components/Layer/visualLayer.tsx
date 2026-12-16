@@ -23,7 +23,7 @@ import type { LayerHandle } from '../../types';
 import type { GraphEditEvent } from '../../types/events';
 
 export interface VisualLayerBaseProps {
-  /** GeoJSON 数据源；变化时调用 raw.setData()（默认按引用比较） */
+  /** GeoJSON 数据源；变化时调用 raw.setData()（默认按引用比较）；从有值变为 undefined 时 clearData() */
   data?: object;
   /** 数据版本号：提供时只比较它，完全不比较 data 引用（大数据逃生舱） */
   dataKey?: string | number;
@@ -143,6 +143,16 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
       apply: (d) => {
         try { rawOf()?.setData?.(d, props.setDataParams); }
         catch (e) { debugWarn(`${cfg.displayName}.setData`, e); }
+      },
+      // data 有值 → undefined：清空图层，和工厂图层（GeoJSONLayer 等）保持一致的声明式语义。
+      onRemove: () => {
+        const raw = rawOf();
+        if (typeof raw?.clearData === 'function') {
+          try { raw.clearData(); } catch (e) { debugWarn(`${cfg.displayName}.clearData`, e); }
+          return;
+        }
+        // 极老版本没有 clearData：重建为空图层
+        setRebuildTick((t) => t + 1);
       },
     });
 

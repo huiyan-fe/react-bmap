@@ -25,23 +25,8 @@ const srcRoot = join(repoRoot, 'src');
 
 // 当前已知缺少专项测试的 hook。写测试后请从此处删除对应条目。
 // 见 TESTING.md「反腐化门禁」小节。
-const ALLOWLIST = new Set([
-  // 服务类 hook：均遵循 useGeocoder / useDrivingRoute 的同一套契约
-  // （createXxx → {isNull, raw}，supported/unsupported/requestId-stale/cancel）。
-  // 已有 useGeocoder、useDrivingRoute 两个代表性 L4 测试；其余待逐个补齐。
-  'useBoundary',
-  'useGeolocation',
-  'useLocalCity',
-  'usePanoramaService',
-  'usePlaceDetail',
-  'useRidingRoute',
-  'useTransitRoute',
-  'useWalkingRoute',
-  // 原生逃生舱 hook：仅做实例创建 + addOverlay/addControl 生命周期转发，
-  // 逻辑已被 RawOverlay/RawControl 组件测试间接覆盖，暂列为已知技术债。
-  'useRawOverlay',
-  'useRawControl',
-]);
+// 服务类 / 原生逃生舱 hook 已全部补齐专项测试；allowlist 目前为空。
+const ALLOWLIST = new Set([]);
 
 /** 递归收集匹配 predicate 的文件绝对路径。 */
 function walk(dir, predicate, out = []) {

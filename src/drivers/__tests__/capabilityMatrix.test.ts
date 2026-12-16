@@ -15,7 +15,7 @@ describe('CAPABILITY_MATRIX', () => {
   });
 
   it('4.0-only 能力仅在 v4 矩阵', () => {
-    for (const cap of ['Map.flyTo', 'Marker3D', 'GeoJSONLayer']) {
+    for (const cap of ['Map.flyTo', 'Map.setCustomArea', 'Marker3D', 'GeoJSONLayer']) {
       expect(CAPABILITY_MATRIX['4.0'].has(cap)).toBe(true);
       expect(CAPABILITY_MATRIX['3.0'].has(cap)).toBe(false);
     }

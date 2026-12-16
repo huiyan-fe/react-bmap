@@ -1,7 +1,8 @@
 {
   "name": "@baidumap/react-bmap",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "React components for Baidu Map JSAPI",
+  "type": "module",
   "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -12,7 +13,8 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"

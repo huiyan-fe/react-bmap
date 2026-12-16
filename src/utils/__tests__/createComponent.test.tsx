@@ -55,6 +55,39 @@ describe('createOverlayComponent 工厂', () => {
     expect(factoryProps).toHaveProperty('position');
   });
 
+  it('挂载：optionProps 只下发一次，visible 默认不额外调 showOverlay', () => {
+    const Marker = makeMarker();
+    const driver = makeFakeDriver({ loaded: true });
+    renderInMapContext(<Marker position={{ lng: 1, lat: 2 }} title="t" />, { driver });
+
+    // create effect 已经带上了 options；options effect 首帧不再重复
+    expect(driver.setOverlayOptions).toHaveBeenCalledTimes(1);
+    expect(driver.setOverlayOptions).toHaveBeenCalledWith(expect.anything(), { title: 't' });
+    // SDK 默认可见，visible 未传时不需要额外 show
+    expect(driver.showOverlay).not.toHaveBeenCalled();
+    expect(driver.hideOverlay).not.toHaveBeenCalled();
+  });
+
+  it('挂载：visible=false 只 hide 一次，不重复', () => {
+    const Marker = makeMarker();
+    const driver = makeFakeDriver({ loaded: true });
+    renderInMapContext(<Marker position={{ lng: 1, lat: 2 }} visible={false} />, { driver });
+
+    expect(driver.hideOverlay).toHaveBeenCalledTimes(1);
+    expect(driver.showOverlay).not.toHaveBeenCalled();
+  });
+
+  it('ctorOnlyProps 重建：新实例 options 只下发一次，不叠加首帧 effect', () => {
+    const Marker = makeMarker({ ctorOnlyProps: ['title'] });
+    const driver = makeFakeDriver({ loaded: true });
+    const { rerender } = renderInMapContext(<Marker position={{ lng: 1, lat: 2 }} title="a" />, { driver });
+
+    act(() => rerender(<Marker position={{ lng: 1, lat: 2 }} title="b" />));
+    expect(driver.createMarker).toHaveBeenCalledTimes(2);
+    expect(driver.setOverlayOptions).toHaveBeenCalledTimes(2);
+    expect(driver.setOverlayOptions).toHaveBeenLastCalledWith(expect.anything(), { title: 'b' });
+  });
+
   it('position 变化：调 setOverlayPosition', () => {
     const Marker = makeMarker();
     const driver = makeFakeDriver({ loaded: true });

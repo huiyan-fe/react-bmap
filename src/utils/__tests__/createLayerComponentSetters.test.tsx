@@ -22,7 +22,7 @@ function setup(opts: { withSetters?: boolean; withResetStyle?: boolean } = {}) {
   const raws: Array<Record<string, any>> = [];
   const factory = vi.fn(() => {
     const raw: Record<string, any> = withSetters
-      ? { setData: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setOptions: vi.fn() }
+      ? { setData: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setOptions: vi.fn(), clearData: vi.fn() }
       : {};
     if (withSetters && withResetStyle) raw.resetStyle = vi.fn();
     raws.push(raw);
@@ -97,8 +97,18 @@ describe('createLayerComponent setterProps / dataProp', () => {
     expect(driver.removeLayer).toHaveBeenCalledTimes(1);
   });
 
-  it('dataSource 被移除 → 重建回空状态', () => {
-    const { Comp, factory, driver } = setup();
+  it('dataSource 被移除 → clearData，不重建', () => {
+    const { Comp, factory, raws, driver } = setup();
+    const { rerender } = renderInMapContext(<Comp dataSource={DATA_A} />, { driver });
+
+    rerender(<Comp />);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(raws[0].clearData).toHaveBeenCalledTimes(1);
+    expect(driver.removeLayer).not.toHaveBeenCalled();
+  });
+
+  it('dataSource 被移除但实例没有 clearData → 回退重建', () => {
+    const { Comp, factory, driver } = setup({ withSetters: false });
     const { rerender } = renderInMapContext(<Comp dataSource={DATA_A} />, { driver });
 
     rerender(<Comp />);

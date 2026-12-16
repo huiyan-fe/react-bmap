@@ -443,3 +443,280 @@ describe('useEBikeRoute（与 RidingRoute 同构）', () => {
     expect(run(false)).toBe(1);
   });
 });
+
+// ─────────────── 其余 service hook 专项测试（原 allowlist 技术债） ───────────────
+
+import { MapContext } from '../../../context/MapContext';
+import type { MapContextValue } from '../../../context/MapContext';
+import { useWalkingRoute } from '../useWalkingRoute';
+import { useRidingRoute } from '../useRidingRoute';
+import { useTransitRoute } from '../useTransitRoute';
+import { useBoundary } from '../useBoundary';
+import { useGeolocation } from '../useGeolocation';
+import { useLocalCity } from '../useLocalCity';
+import { usePlaceDetail } from '../usePlaceDetail';
+import { usePanoramaService } from '../usePanoramaService';
+import { useRawOverlay } from '../../useRawOverlay';
+import { useRawControl } from '../../useRawControl';
+
+describe.each([
+  ['useWalkingRoute', useWalkingRoute, 'createWalkingRoute'],
+  ['useRidingRoute', useRidingRoute, 'createRidingRoute'],
+] as Array<[string, any, string]>)('%s', (_name, useRoute, createName) => {
+  it('search：起终点转 Point、完成回调更新 data；setPolicy 为 no-op', () => {
+    const sdk = installFakeSDK();
+    let capturedOpts: any;
+    const raw = {
+      search: vi.fn(), getResults: vi.fn(() => ({ routes: ['r'] })),
+      setSearchCompleteCallback: vi.fn(), setPolicy: vi.fn(),
+    };
+    const driver = makeFakeDriver({ loaded: true });
+    (driver as any)[createName] = vi.fn((o: any) => { capturedOpts = o; return { isNull: false, raw }; });
+
+    const { result } = renderHook(() => useRoute(), { wrapper: bmapWrapper(driver) });
+    expect(result.current.supported).toBe(true);
+
+    act(() => result.current.search({ lng: 1, lat: 2 }, { lng: 3, lat: 4 }));
+    expect(sdk.Point).toHaveBeenCalledWith(1, 2);
+    expect(sdk.Point).toHaveBeenCalledWith(3, 4);
+    expect(raw.search).toHaveBeenCalledTimes(1);
+    expect(result.current.loading).toBe(true);
+
+    act(() => capturedOpts.onSearchComplete({ routes: ['r'] }));
+    expect(result.current.data).toEqual({ routes: ['r'] });
+    expect(result.current.loading).toBe(false);
+
+    // 步行 / 骑行不支持 policy：setPolicy 不能透传到 SDK
+    act(() => result.current.setPolicy?.(1));
+    expect(raw.setPolicy).not.toHaveBeenCalled();
+  });
+
+  it('unsupported：create.isNull → supported=false', () => {
+    const driver = makeFakeDriver({ loaded: true, version: '3.0' });
+    (driver as any)[createName] = vi.fn(() => ({ isNull: true }));
+    const { result } = renderHook(() => useRoute(), { wrapper: bmapWrapper(driver) });
+    expect(result.current.supported).toBe(false);
+    expect(result.current.error).toBeInstanceOf(UnsupportedCapabilityError);
+  });
+});
+
+describe('useTransitRoute', () => {
+  it('构造期透传 policy/intercityPolicy/transitTypePolicy；补齐 setter 透传', () => {
+    let opts: any;
+    const raw = {
+      search: vi.fn(), getResults: vi.fn(() => ({})), setSearchCompleteCallback: vi.fn(),
+      setPageCapacity: vi.fn(), setIntercityPolicy: vi.fn(), setTransitTypePolicy: vi.fn(),
+    };
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createTransitRoute = vi.fn((o: any) => { opts = o; return { isNull: false, raw }; });
+
+    const { result } = renderHook(
+      () => useTransitRoute({ policy: 1, intercityPolicy: 2, transitTypePolicy: 3 }),
+      { wrapper: bmapWrapper(driver) },
+    );
+    expect(opts.policy).toBe(1);
+    expect(opts.intercityPolicy).toBe(2);
+    expect(opts.transitTypePolicy).toBe(3);
+
+    act(() => result.current.setPageCapacity(20));
+    act(() => result.current.setIntercityPolicy(4));
+    act(() => result.current.setTransitTypePolicy(5));
+    expect(raw.setPageCapacity).toHaveBeenCalledWith(20);
+    expect(raw.setIntercityPolicy).toHaveBeenCalledWith(4);
+    expect(raw.setTransitTypePolicy).toHaveBeenCalledWith(5);
+  });
+});
+
+describe('useBoundary', () => {
+  it('get(name, cb) 更新 data；parsebdStr 透传', () => {
+    const raw = {
+      get: vi.fn((_n: string, cb: (r: unknown) => void) => cb({ boundaries: ['b'] })),
+      parsebdStr: vi.fn(() => ['p']),
+    };
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createBoundary = vi.fn(() => ({ isNull: false, raw }));
+
+    const { result } = renderHook(() => useBoundary(), { wrapper: bmapWrapper(driver) });
+    expect(result.current.supported).toBe(true);
+
+    act(() => result.current.get('北京市'));
+    expect(raw.get).toHaveBeenCalledWith('北京市', expect.any(Function));
+    expect(result.current.data).toEqual({ boundaries: ['b'] });
+
+    let parsed: unknown;
+    act(() => { parsed = result.current.parsebdStr('1,2;3,4'); });
+    expect(raw.parsebdStr).toHaveBeenCalledWith('1,2;3,4');
+    expect(parsed).toEqual(['p']);
+  });
+
+  it('unsupported：createBoundary.isNull → supported=false', () => {
+    const driver = makeFakeDriver({ loaded: true, version: '3.0' });
+    driver.createBoundary = vi.fn(() => ({ isNull: true }));
+    const { result } = renderHook(() => useBoundary(), { wrapper: bmapWrapper(driver) });
+    expect(result.current.supported).toBe(false);
+    expect(result.current.error).toBeInstanceOf(UnsupportedCapabilityError);
+  });
+});
+
+describe('useGeolocation', () => {
+  it('enableSDKLocation 构造参数 + getCurrentPosition 重载 + 命令式方法', () => {
+    const raw = {
+      getCurrentPosition: vi.fn((cb: (r: unknown) => void, _o?: unknown) => cb({ lng: 1, lat: 2 })),
+      enableSDKLocation: vi.fn(), disableSDKLocation: vi.fn(), getStatus: vi.fn(() => 0),
+    };
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createGeolocation = vi.fn(() => ({ isNull: false, raw }));
+
+    const { result } = renderHook(() => useGeolocation({ enableSDKLocation: true }), { wrapper: bmapWrapper(driver) });
+    expect(raw.enableSDKLocation).toHaveBeenCalled();
+
+    act(() => result.current.getCurrentPosition());
+    expect(raw.getCurrentPosition).toHaveBeenLastCalledWith(expect.any(Function));
+
+    act(() => result.current.getCurrentPosition({ timeout: 1000 }));
+    expect(raw.getCurrentPosition).toHaveBeenLastCalledWith(expect.any(Function), { timeout: 1000 });
+    expect(result.current.data).toEqual({ lng: 1, lat: 2 });
+
+    act(() => result.current.disableSDKLocation());
+    expect(raw.disableSDKLocation).toHaveBeenCalled();
+    expect(result.current.getStatus()).toBe(0);
+  });
+
+  it('unsupported：createGeolocation.isNull → supported=false', () => {
+    const driver = makeFakeDriver({ loaded: true, version: '3.0' });
+    driver.createGeolocation = vi.fn(() => ({ isNull: true }));
+    const { result } = renderHook(() => useGeolocation(), { wrapper: bmapWrapper(driver) });
+    expect(result.current.supported).toBe(false);
+    expect(result.current.error).toBeInstanceOf(UnsupportedCapabilityError);
+  });
+});
+
+describe('useLocalCity', () => {
+  it('get(cb) 更新 data；unsupported 降级', () => {
+    const raw = { get: vi.fn((cb: (r: unknown) => void) => cb({ name: '北京市' })) };
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createLocalCity = vi.fn(() => ({ isNull: false, raw }));
+    const { result } = renderHook(() => useLocalCity(), { wrapper: bmapWrapper(driver) });
+
+    act(() => result.current.get());
+    expect(raw.get).toHaveBeenCalled();
+    expect(result.current.data).toEqual({ name: '北京市' });
+
+    const unsupportedDriver = makeFakeDriver({ loaded: true, version: '3.0' });
+    unsupportedDriver.createLocalCity = vi.fn(() => ({ isNull: true }));
+    const unsupported = renderHook(() => useLocalCity(), { wrapper: bmapWrapper(unsupportedDriver) });
+    expect(unsupported.result.current.supported).toBe(false);
+    expect(unsupported.result.current.error).toBeInstanceOf(UnsupportedCapabilityError);
+  });
+});
+
+describe('usePlaceDetail', () => {
+  it('render(uid) 500ms 后落 data；rerender/dispose 透传', () => {
+    vi.useFakeTimers();
+    try {
+      let opts: any;
+      const raw = { render: vi.fn(), rerender: vi.fn(), dispose: vi.fn(), setData: vi.fn() };
+      const driver = makeFakeDriver({ loaded: true });
+      driver.createPlaceDetail = vi.fn((o: any) => { opts = o; return { isNull: false, raw }; });
+      const container = document.createElement('div');
+
+      const { result } = renderHook(() => usePlaceDetail({ container, compact: true }), { wrapper: bmapWrapper(driver) });
+      expect(opts.container).toBe(container);
+      expect(opts.compact).toBe(true);
+
+      act(() => result.current.render('uid-1'));
+      expect(raw.render).toHaveBeenCalledWith('uid-1');
+      expect(result.current.loading).toBe(true);
+
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(result.current.data).toEqual({ uid: 'uid-1' });
+      expect(result.current.loading).toBe(false);
+
+      act(() => result.current.rerender());
+      act(() => result.current.dispose());
+      expect(raw.rerender).toHaveBeenCalled();
+      expect(raw.dispose).toHaveBeenCalled();
+      expect(result.current.data).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('usePanoramaService', () => {
+  it('三种查询：id / location（radius 重载）/ POIId', () => {
+    const sdk = installFakeSDK();
+    const raw = {
+      getPanoramaById: vi.fn((_id: string, cb: (r: unknown) => void) => cb({ id: 'p1' })),
+      getPanoramaByLocation: vi.fn((_pt: unknown, _r: unknown, cb?: (r: unknown) => void) => (cb ?? (_r as (r: unknown) => void))({ pano: 'loc' })),
+      getPanoramaByPOIId: vi.fn((_id: string, cb: (r: unknown) => void) => cb({ poi: 'x' })),
+    };
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createPanoramaService = vi.fn(() => ({ isNull: false, raw }));
+    const { result } = renderHook(() => usePanoramaService(), { wrapper: bmapWrapper(driver) });
+
+    act(() => result.current.getPanoramaById('p1'));
+    expect(result.current.data).toEqual({ id: 'p1' });
+
+    act(() => result.current.getPanoramaByLocation({ lng: 116, lat: 39 }));
+    expect(sdk.Point).toHaveBeenCalledWith(116, 39);
+    expect(result.current.data).toEqual({ pano: 'loc' });
+
+    act(() => result.current.getPanoramaByLocation({ lng: 116, lat: 39 }, 100));
+    expect(raw.getPanoramaByLocation).toHaveBeenLastCalledWith(expect.anything(), 100, expect.any(Function));
+
+    act(() => result.current.getPanoramaByPOIId('poi'));
+    expect(result.current.data).toEqual({ poi: 'x' });
+  });
+
+  it('getPanoramaByPOIId 在 SDK 不支持时置 error', () => {
+    const raw = { getPanoramaById: vi.fn(), getPanoramaByLocation: vi.fn() };
+    const driver = makeFakeDriver({ loaded: true });
+    driver.createPanoramaService = vi.fn(() => ({ isNull: false, raw }));
+    const { result } = renderHook(() => usePanoramaService(), { wrapper: bmapWrapper(driver) });
+
+    act(() => result.current.getPanoramaByPOIId('poi'));
+    expect(result.current.error).toBeInstanceOf(Error);
+    expect(String(result.current.error?.message)).toContain('not supported');
+  });
+});
+
+function mapWrapper(driver: FakeDriver, map = { __brand: 'map', raw: { MOCK: true } } as any) {
+  const value: MapContextValue = { map, driver: driver as unknown as MapContextValue['driver'] };
+  return ({ children }: { children: ReactNode }) => (
+    <MapContext.Provider value={value}>{children}</MapContext.Provider>
+  );
+}
+
+describe('useRawOverlay / useRawControl', () => {
+  it('useRawOverlay：create 一次、addOverlay、onCreate、卸载 removeOverlay', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const create = vi.fn(() => ({ id: 1 }));
+    const onCreate = vi.fn();
+    const { result, unmount } = renderHook(() => useRawOverlay(create, [], onCreate), { wrapper: mapWrapper(driver) });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(result.current.current).toEqual({ id: 1 });
+    expect(driver.addOverlay).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ raw: { id: 1 }, type: 'raw' }));
+    expect(onCreate).toHaveBeenCalledWith({ id: 1 });
+
+    unmount();
+    expect(driver.removeOverlay).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ raw: { id: 1 }, type: 'raw' }));
+    expect(result.current.current).toBeNull();
+  });
+
+  it('useRawControl：create、addControl、onCreate、卸载 removeControl', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const create = vi.fn(() => ({ ctrl: true }));
+    const onCreate = vi.fn();
+    const { result, unmount } = renderHook(() => useRawControl(create, [], onCreate), { wrapper: mapWrapper(driver) });
+
+    expect(result.current.current).toEqual({ ctrl: true });
+    expect(driver.addControl).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ raw: { ctrl: true }, type: 'raw' }));
+    expect(onCreate).toHaveBeenCalledWith({ ctrl: true });
+
+    unmount();
+    expect(driver.removeControl).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ raw: { ctrl: true }, type: 'raw' }));
+    expect(result.current.current).toBeNull();
+  });
+});

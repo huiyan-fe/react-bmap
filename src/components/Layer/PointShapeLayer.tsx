@@ -7,13 +7,14 @@
  * <PointShapeLayer style={{ shapeType: 2, size: 20, color: '#ff0000' }} data={geojson} />
  * ```
  */
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMapContext } from '../../context/MapContext';
 import { useLayerData } from '../../utils/useLayerData';
 import { debugWarn } from '../../utils/debugWarn';
 
 export interface PointShapeStyle {
   visibility?: boolean;
+  /** 0=圆形 1=方形 2=三角形 3=菱形 4=十字 5=箭头 6=箭头尾 7=星形 9=水滴 */
   shapeType?: number;
   anchor?: number;
   size?: number;
@@ -23,6 +24,7 @@ export interface PointShapeStyle {
   color?: string;
   opacity?: number;
   strokeColor?: string;
+  /** 描边宽度，默认 0（不显示描边）；shapeType 5/6（箭头）不渲染描边 */
   strokeWeight?: number;
 }
 
@@ -61,10 +63,16 @@ export const PointShapeLayer = memo(function PointShapeLayer(props: PointShapeLa
   const layerData = useLayerData(data, {
     dataKey: props.dataKey,
     apply: (d) => { try { rawRef.current?.setData?.(d); } catch { /* noop */ } },
+    // data 有值 → undefined：清空图层，保持声明式语义
+    onRemove: () => { try { rawRef.current?.clearData?.(); } catch { /* noop */ } },
   });
 
+  // style 走运行时 setStyleOptions（与 FillLayer / LineLayer 对齐）；只有实例缺少该方法时才重建
+  const [styleFallbackTick, setStyleFallbackTick] = useState(0);
+  const appliedStyleKeyRef = useRef<string | null>(null);
+  const appliedStyleKeysRef = useRef<string[]>([]);
   const styleKey = style ? JSON.stringify(style) : '';
-  const ctorKey = `${isFlat ?? ''}|${idKey ?? ''}|${crs ?? ''}|${selectedIndex ?? ''}|${selectedColor ?? ''}|${visible ?? ''}|${opacity ?? ''}|${minZoom ?? ''}|${maxZoom ?? ''}|${zIndex ?? ''}|${enablePicked ?? ''}|${autoSelect ?? ''}|${popEvent ?? ''}|${pickWidth ?? ''}|${pickHeight ?? ''}|${styleKey}`;
+  const ctorKey = `${isFlat ?? ''}|${idKey ?? ''}|${crs ?? ''}|${selectedIndex ?? ''}|${selectedColor ?? ''}|${visible ?? ''}|${opacity ?? ''}|${minZoom ?? ''}|${maxZoom ?? ''}|${zIndex ?? ''}|${enablePicked ?? ''}|${autoSelect ?? ''}|${popEvent ?? ''}|${pickWidth ?? ''}|${pickHeight ?? ''}|${styleFallbackTick}`;
 
   useLayoutEffect(() => {
     if (!map || !driver) return;
@@ -89,6 +97,8 @@ export const PointShapeLayer = memo(function PointShapeLayer(props: PointShapeLa
     const handle = driver.createPointShapeLayer(opts);
     if (!handle) return;
     rawRef.current = (handle as any).raw;
+    appliedStyleKeyRef.current = styleKey;
+    appliedStyleKeysRef.current = style ? Object.keys(style) : [];
     driver.addLayer(map, handle);
 
     if (data && rawRef.current) {
@@ -98,9 +108,36 @@ export const PointShapeLayer = memo(function PointShapeLayer(props: PointShapeLa
     return () => {
       driver.removeLayer(map, handle);
       rawRef.current = null;
+      appliedStyleKeyRef.current = null;
+      appliedStyleKeysRef.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, driver, ctorKey]);
+
+  // style 变化 → raw.setStyleOptions（不重建）；实例不支持 / 删除某个样式键时回退重建
+  useEffect(() => {
+    if (!rawRef.current) return;
+    if (appliedStyleKeyRef.current === styleKey) return;
+    const nextKeys = style ? Object.keys(style) : [];
+    // SDK 的 setStyleOptions 是浅合并：删掉某个键时旧值会残留，只能整层重建回默认样式
+    const removedKey = appliedStyleKeysRef.current.some((k) => !nextKeys.includes(k));
+    if (!style || removedKey) {
+      setStyleFallbackTick(t => t + 1);
+      return;
+    }
+    const raw = rawRef.current;
+    if (typeof raw.setStyleOptions === 'function') {
+      try {
+        raw.setStyleOptions(style);
+        raw.doOnceDraw?.();
+        appliedStyleKeyRef.current = styleKey;
+        appliedStyleKeysRef.current = nextKeys;
+      } catch { /* ignore，下次 styleKey 变化再试 */ }
+    } else {
+      setStyleFallbackTick(t => t + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [styleKey]);
 
   return null;
 });

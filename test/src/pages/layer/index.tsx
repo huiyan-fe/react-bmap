@@ -35,7 +35,6 @@ export { TextLayerPage } from './TextLayerPage';
 export { BarLayerPage } from './BarLayerPage';
 export { FlyLineLayerPage } from './FlyLineLayerPage';
 export { TrackLinePage } from './TrackLinePage';
-export { TrackLineDemoPage } from './TrackLineDemoPage';
 export { DeckglLayerPage } from './DeckglLayerPage';
 export { ThreejsLayerPage } from './ThreejsLayerPage';
 export { WebGLCustomLayerPage } from './WebGLCustomLayerPage';

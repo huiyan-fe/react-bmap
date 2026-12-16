@@ -22,7 +22,7 @@ npm run preflight
 - [ ] `npm run build` 成功，且 `dist/index.d.ts` 正常产出
 
 ### 2. 单元测试（L1~L4）
-- [ ] `npm run test` 全绿（当前 22 文件 / 137 用例）
+- [ ] `npm run test` 全绿（当前 41 文件 / 303 用例）
 - [ ] 导出快照 `src/__tests__/exports.test.ts` 未意外变动
 - [ ] 驱动契约 `src/drivers/__tests__/driverContract.test.ts` 通过（v3/v4 方法集平价）
 

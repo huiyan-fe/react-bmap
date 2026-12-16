@@ -168,7 +168,68 @@ describe('Map 编排', () => {
     expect(driver.setMapStyle).toHaveBeenCalledTimes(1);
   });
 
-  it('customArea：切到 false 时对上次区域重发空样式以恢复默认', () => {
+  it('customArea：切到 false 时对上次区域重发空样式并恢复 mapStyle', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const area = [
+      { lng: 116.31, lat: 40.06 },
+      { lng: 116.32, lat: 40.05 },
+      { lng: 116.30, lat: 40.04 },
+    ];
+    const style = { styleJson: [{ featureType: 'building', elementType: 'geometry.topfill', stylers: { color: '#6dd5edcc' } }] };
+    const mapStyle = { styleJson: [{ featureType: 'road', elementType: 'geometry', stylers: { color: '#ff0000' } }] };
+    const { rerender } = renderInBMapContext(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} mapStyle={mapStyle} customArea={{ area, style }}>
+        <div>c</div>
+      </Map>,
+      { driver },
+    );
+    act(() => { driver.__emit('tilesloaded'); });
+    (driver.setCustomArea as ReturnType<typeof vi.fn>).mockClear();
+    (driver.setMapStyle as ReturnType<typeof vi.fn>).mockClear();
+    rerender(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} mapStyle={mapStyle} customArea={false}>
+        <div>c</div>
+      </Map>,
+    );
+    // 无官方清除 API：区域置空，等效于移除区域个性化
+    expect(driver.setCustomArea).toHaveBeenCalledWith(expect.anything(), { area: [], style: mapStyle });
+    // 关键：customArea 开启时覆盖过 mapStyle，关闭后要恢复用户全局样式
+    expect(driver.setMapStyle).toHaveBeenCalledWith(expect.anything(), mapStyle);
+  });
+
+  it('customArea：mapStyleV2 优先恢复；移除 prop 与 false 语义一致', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const area = [
+      { lng: 116.31, lat: 40.06 },
+      { lng: 116.32, lat: 40.05 },
+      { lng: 116.30, lat: 40.04 },
+    ];
+    const style = { styleJson: [{ featureType: 'building', elementType: 'geometry.topfill', stylers: { color: '#6dd5edcc' } }] };
+    const mapStyle = { styleJson: [{ featureType: 'road', elementType: 'geometry', stylers: { color: '#ff0000' } }] };
+    const mapStyleV2 = { styleJson: [{ featureType: 'road', elementType: 'geometry', stylers: { color: '#00ff00' } }] };
+    const { rerender } = renderInBMapContext(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} mapStyle={mapStyle} mapStyleV2={mapStyleV2} customArea={{ area, style }}>
+        <div>c</div>
+      </Map>,
+      { driver },
+    );
+    act(() => { driver.__emit('tilesloaded'); });
+    (driver.setCustomArea as ReturnType<typeof vi.fn>).mockClear();
+    (driver.setMapStyle as ReturnType<typeof vi.fn>).mockClear();
+    (driver.setMapStyleV2 as ReturnType<typeof vi.fn>).mockClear();
+
+    // customArea 从对象直接移除（undefined）也应清除，而不是把区域样式留在图上
+    rerender(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} mapStyle={mapStyle} mapStyleV2={mapStyleV2}>
+        <div>c</div>
+      </Map>,
+    );
+    expect(driver.setCustomArea).toHaveBeenCalledWith(expect.anything(), { area: [], style: mapStyleV2 });
+    expect(driver.setMapStyleV2).toHaveBeenCalledWith(expect.anything(), mapStyleV2);
+    expect(driver.setMapStyle).not.toHaveBeenCalled();
+  });
+
+  it('customArea：没有 mapStyle/mapStyleV2 时关闭回空样式', () => {
     const driver = makeFakeDriver({ loaded: true });
     const area = [
       { lng: 116.31, lat: 40.06 },
@@ -189,8 +250,8 @@ describe('Map 编排', () => {
         <div>c</div>
       </Map>,
     );
-    // 无官方清除 API：对同一区域重发空样式
-    expect(driver.setCustomArea).toHaveBeenCalledWith(expect.anything(), { area, style: { styleJson: [] } });
+    expect(driver.setCustomArea).toHaveBeenCalledWith(expect.anything(), { area: [], style: { styleJson: [] } });
+    expect(driver.setMapStyle).toHaveBeenLastCalledWith(expect.anything(), { styleJson: [] });
   });
 
   it('mapType：首帧同步应用（tilesloaded 之前），避免先普通图再切类型的闪烁', () => {
