@@ -1,12 +1,11 @@
 # 上线前检查清单（Release Checklist）
 
-发版前逐项确认。前四步为自动门禁（CI 和发布前运行，无需 AK；消费者安装需要 npm registry），全绿才可发版；
-第 5 步为人工真机冒烟。
+发版前逐项确认。前四步由 `preflight` 运行（无需 AK；消费者安装需要 npm registry），第 5 步为单独运行的本地真实浏览器冒烟。
 
 ## 一键自动门禁
 
 ```bash
-# 跨平台（CI 用）
+# 跨平台
 npm run preflight
 
 # 本机一键（已内置 node PATH 修复）
@@ -32,14 +31,16 @@ npm run preflight
 
 ### 4. 包出口自检
 - [ ] `npm run test:package` 通过：在干净项目安装 tarball，验证 Node ESM/CJS、无 DOM 的服务端渲染、TypeScript NodeNext/Bundler 及 React 18/19
-- [ ] GitHub 仓库的分支保护已将 `preflight` 设为必需检查
 - [ ] （可选）`publint` + `@arethetypeswrong/cli`
 
-### 5. 真实浏览器 E2E（L5 · 人工，不进 CI）
-- [ ] `npm run test:manual`（需 AK / 联网 / WebGL）
-- [ ] Marker3D 两条重建路径正常
-- [ ] Panorama 正常
-- [ ] 一张真实地图上各 Layer 能正常加载
+### 5. 真实浏览器 E2E
+
+- [ ] 发版前在本地运行 `npm run test:e2e` 并确认通过。
+- [ ] SDK 升级、新图层或 GPU 相关改动：按改动范围用 `npm run test:manual` 补真机专项验证（如 Marker3D、Panorama）。
+
+冒烟覆盖 v3、v4 默认模式和 v4 兼容模式的地图就绪与卸载、Provider 配置冲突后视角保留，以及 PointLayer 参数更新和画面像素。
+
+首次运行先执行 `npx playwright install chromium`，然后将允许 `localhost` 的浏览器端 JSAPI AK 设置为环境变量 `E2E_BMAP_AK`，再执行 `npm run test:e2e`。没有 AK 时命令会报错，不会把跳过误报为通过。
 
 ## 改动时的联动纪律
 
