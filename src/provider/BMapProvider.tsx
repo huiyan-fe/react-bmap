@@ -18,6 +18,7 @@ export interface BMapProviderProps {
   language?: string;
   plugins?: string[];
   timeout?: number;
+  /** SDK 启动配置；页面已加载 SDK 后，变更会触发 onLoadConflict。 */
   globalConfig?: Record<string, unknown>;
   unsupportedBehavior?: UnsupportedBehavior;
   onError?: (err: Error) => void;
@@ -31,7 +32,7 @@ export interface BMapProviderProps {
  * 加载 JSAPI 并创建 driver，把 driver 写入 Context。
  *
  * 设计要点（DESIGN.md §4）：
- * - loadKey 含 version/ak/serviceHost/language/plugins，去重缓存。
+ * - 同页面复用已加载的 SDK，启动配置冲突不会重挂子树。
  * - generation token 防超时后到达的脚本覆盖。
  * - SSR：window 访问全 guard，status 保持 loading。
  * - 不修改 SDK 原型。
@@ -72,16 +73,9 @@ export function BMapProvider({
     [version, ak, serviceHost, language, (plugins ?? []).join('|')],
   );
 
-  // globalConfig 是内容型配置：按值（而非引用）决定是否需要重新加载，
-  // 避免用户传内联对象 globalConfig={{...}} 时每次渲染都重建 driver。
+  // 等值的内联配置不会重复请求 loader。
   const globalConfigKey = stableStringify(globalConfig);
-
-  // 当前 state 对应哪一份加载配置。配置变化时，即使 effect 还没跑，也先在渲染阶段
-  // 把旧 driver 藏起来：否则子树会拿 ak/version 变化前的 driver 渲染新 props，短暂错配。
-  const configKey = stableStringify({
-    components, protocol, timeout, globalConfigKey, unsupportedBehavior,
-  });
-  const readyConfigKeyRef = useRef<string | null>(null);
+  const readyRef = useRef<{ loadKey: string; unsupportedBehavior: UnsupportedBehavior } | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return; // SSR
@@ -89,29 +83,38 @@ export function BMapProvider({
     let cancelled = false;
     const my = ++generationRef.current;
 
-    // 配置变化会重新加载：先回到 loading，避免旧 driver 被新配置的子树继续使用。
+    // 保留现有子树；如果 loader 返回同一 SDK，地图实例也保持不变。
     setState(prev => (
-      prev.status === 'loading' && prev.driver === null && prev.error === null
-        ? prev
-        : { status: 'loading', driver: null, version, error: null }
+      prev.status === 'error'
+        ? { status: 'loading', driver: null, version, error: null }
+        : prev
     ));
 
     loadJSAPI(components, {
       protocol,
       timeout,
       globalConfig,
-      onLoadConflict: (current, requested) => onLoadConflictRef.current?.(current, requested),
+      onLoadConflict: (current, requested) => {
+        if (onLoadConflictRef.current) {
+          onLoadConflictRef.current(current, requested);
+        } else {
+          console.warn('[react-bmap] JSAPI 启动配置冲突，继续使用页面已加载的 SDK。');
+        }
+      },
     })
-      .then(({ rawSDK, version: real }) => {
+      .then(({ rawSDK, version: real, loadKey }) => {
         if (cancelled || my !== generationRef.current) return;
+        const previous = readyRef.current;
+        if (previous && previous.loadKey === loadKey && previous.unsupportedBehavior === unsupportedBehavior) return;
         const driver = createDriver(real, rawSDK, { unsupportedBehavior });
-        readyConfigKeyRef.current = configKey;
+        readyRef.current = { loadKey, unsupportedBehavior };
         setState({ status: 'ready', driver, version: real, error: null });
       })
       .catch((err: unknown) => {
         if (cancelled || my !== generationRef.current) return;
         const error = err instanceof Error ? err : new Error(String(err));
-        setState(s => ({ ...s, status: 'error', error }));
+        readyRef.current = null;
+        setState(s => ({ ...s, status: 'error', driver: null, error }));
         if (onErrorRef.current) {
           onErrorRef.current(error);
         } else if (typeof console !== 'undefined') {
@@ -134,15 +137,8 @@ export function BMapProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [components, protocol, timeout, globalConfigKey, unsupportedBehavior]);
 
-  // 配置已经变化、但新 SDK 还没 ready：渲染阶段就屏蔽旧 driver（effect 里再同步 state）。
-  const effectiveState: BMapContextValue = (
-    state.status === 'ready' && readyConfigKeyRef.current !== configKey
-      ? { status: 'loading', driver: null, version, error: null }
-      : state
-  );
+  if (state.status === 'loading') return <>{fallback}</>;
+  if (state.status === 'error') return <>{errorFallback}</>;
 
-  if (effectiveState.status === 'loading') return <>{fallback}</>;
-  if (effectiveState.status === 'error') return <>{errorFallback}</>;
-
-  return <BMapContext.Provider value={effectiveState}>{children}</BMapContext.Provider>;
+  return <BMapContext.Provider value={state}>{children}</BMapContext.Provider>;
 }

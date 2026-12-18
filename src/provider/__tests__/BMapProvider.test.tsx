@@ -115,14 +115,14 @@ describe('BMapProvider 编排', () => {
     expect(createDriverMock).toHaveBeenCalledWith('4.0', { which: 'new' }, expect.anything());
   });
 
-  it('配置变化：ready 后切 ak 立即回到 loading，不把旧 driver 暴露给子树', async () => {
+  it('配置变化：等待加载结果时保留已 ready 的 driver', async () => {
     const { rerender } = render(
       <BMapProvider ak="ak-1" version="4.0" fallback={<span>loading...</span>}>
         <Probe />
       </BMapProvider>,
     );
     await act(async () => {
-      lastLoad().resolve({ rawSDK: { which: 'old' }, version: '4.0' });
+      lastLoad().resolve({ rawSDK: { which: 'old' }, version: '4.0', loadKey: 'old' });
     });
     await waitFor(() => {
       expect(screen.getByTestId('probe')).toHaveTextContent('ready');
@@ -133,13 +133,12 @@ describe('BMapProvider 编排', () => {
         <Probe />
       </BMapProvider>,
     );
-    // 同一个 commit 内旧 driver 就不再可见，避免子树拿旧版本行为渲染新 props
-    expect(screen.getByText('loading...')).toBeInTheDocument();
-    expect(screen.queryByTestId('probe')).toBeNull();
+    expect(screen.queryByText('loading...')).not.toBeInTheDocument();
+    expect(screen.getByTestId('probe')).toHaveTextContent('ready');
     expect(loadCalls.length).toBe(2);
 
     await act(async () => {
-      lastLoad().resolve({ rawSDK: { which: 'new' }, version: '4.0' });
+      lastLoad().resolve({ rawSDK: { which: 'new' }, version: '4.0', loadKey: 'new' });
     });
     await waitFor(() => {
       expect(screen.getByTestId('probe')).toHaveTextContent('ready');

@@ -1,6 +1,6 @@
 # 上线前检查清单（Release Checklist）
 
-发版前逐项确认。前四步为自动门禁（进 CI、秒级、无需 AK/联网），全绿才可发版；
+发版前逐项确认。前四步为自动门禁（CI 和发布前运行，无需 AK；消费者安装需要 npm registry），全绿才可发版；
 第 5 步为人工真机冒烟。
 
 ## 一键自动门禁
@@ -13,13 +13,14 @@ npm run preflight
 ./scripts/preflight.sh
 ```
 
-`preflight` = `typecheck → test → test:presence → build`，任一步失败即停。
+`preflight` = `typecheck → test → test:presence → build → test:package`，任一步失败即停。
+消费者检查默认使用公网 npm，可用 `REACT_BMAP_TEST_REGISTRY` 指定替代源。
 
 ## 逐项清单
 
 ### 1. 静态与类型（L0）
 - [ ] `npm run typecheck` 通过（`tsc --noEmit`）
-- [ ] `npm run build` 成功，且 `dist/index.d.ts` 正常产出
+- [ ] `npm run build` 成功，并生成 ESM (`dist/index.d.ts`) 和 CJS (`dist/index.d.cts`) 声明
 
 ### 2. 单元测试（L1~L4）
 - [ ] `npm run test` 全绿（当前 41 文件 / 303 用例）
@@ -30,8 +31,8 @@ npm run preflight
 - [ ] `npm run test:presence` 通过（每个 hook 都被测试引用）
 
 ### 4. 包出口自检
-- [ ] `package.json` 的 `main`/`module`/`types`/`exports` 指向的产物真实存在
-- [ ] 冒烟：`import { Map, BMapProvider } from '@baidumap/react-bmap'` 可解析
+- [ ] `npm run test:package` 通过：在干净项目安装 tarball，验证 Node ESM/CJS、无 DOM 的服务端渲染、TypeScript NodeNext/Bundler 及 React 18/19
+- [ ] GitHub 仓库的分支保护已将 `preflight` 设为必需检查
 - [ ] （可选）`publint` + `@arethetypeswrong/cli`
 
 ### 5. 真实浏览器 E2E（L5 · 人工，不进 CI）
@@ -51,7 +52,7 @@ npm run preflight
 - [ ] 版本号已按 semver 更新（`package.json` version）
 - [ ] `CHANGELOG` / release notes 已更新（如有）
 - [ ] 确认发布 registry 与账号正确（公网 npm 用对应账号，勿误发到内网镜像）
-- [ ] `npm publish`（`prepublishOnly` 会自动再跑一次 build）
+- [ ] `npm publish`（`prepublishOnly` 会自动运行完整 `preflight`）
 
 > 覆盖率非硬门槛：`npm run test:cov` 仅统计 `utils/loader/drivers/const` 等纯逻辑目录，
 > 组件层不计入阈值，属设计取舍。目标是「每个公开 API 都有至少一条断言接住」，而非追行覆盖数字。

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
 import dts from 'vite-plugin-dts';
 
 export default defineConfig({
@@ -8,6 +9,7 @@ export default defineConfig({
     react(),
     dts({
       insertTypesEntry: true,
+      rollupTypes: true,
       outDir: 'dist',
       // 测试文件不产 .d.ts（vite-plugin-dts 默认无 exclude，会把 src 下所有 .ts 生成声明）
       exclude: ['**/*.test.ts', '**/*.test.tsx', '**/__tests__/**'],
@@ -25,6 +27,28 @@ export default defineConfig({
           })
           .join('\n');
         return { filePath, content: deduped };
+      },
+      async afterBuild() {
+        // The bundled declaration has no relative imports and describes both runtime builds.
+        // NodeNext still needs a separate .d.cts file to identify the CommonJS entry.
+        const path = resolve(__dirname, 'dist/index.d.ts');
+        const bundle = await readFile(path, 'utf8');
+        const reference = '/// <reference types="@baidumap/jsapi-v4-types" />';
+        // The official 4.0.6 declarations refer to these two undeclared types.
+        // Supply mergeable placeholders without guessing unsupported SDK signatures.
+        const shim = `
+declare global {
+    namespace BMap {
+        interface MapTypeOptions {}
+        interface Projection {}
+    }
+}
+`;
+        const declaration = `${reference}\n${bundle.replace(/^\/\/\/ <reference types="@baidumap\/jsapi-v4-types" \/>\r?\n/gm, '')}${shim}`;
+        await Promise.all([
+          writeFile(path, declaration),
+          writeFile(resolve(__dirname, 'dist/index.d.cts'), declaration),
+        ]);
       },
     }),
   ],

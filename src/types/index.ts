@@ -138,4 +138,7 @@ export interface LoadKeyComponents {
   serviceHost?: string;
   language?: string;
   plugins?: string[];
+  protocol?: 'http' | 'https';
+  timeout?: number;
+  globalConfig?: Record<string, unknown>;
 }

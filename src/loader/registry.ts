@@ -1,5 +1,6 @@
 import type { BMapVersion, LoadKeyComponents } from '../types';
 import { stableHash } from './stableHash';
+import { stableStringify } from '../utils/stableStringify';
 
 interface RegistryEntry {
   promise: Promise<unknown>;
@@ -16,6 +17,9 @@ export function buildLoadKey(c: LoadKeyComponents): string {
     host: c.serviceHost ?? '',
     lang: c.language ?? '',
     plugins: (c.plugins ?? []).slice().sort(),
+    protocol: c.protocol ?? '',
+    timeout: c.timeout ?? 0,
+    globalConfig: stableStringify(c.globalConfig),
   });
 }
 

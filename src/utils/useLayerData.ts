@@ -16,6 +16,8 @@ export interface UseLayerDataOptions<T> {
    * 适合 1w+ 要素：数据对象原地复用，内容变化时递增版本号即可。
    */
   dataKey?: string | number;
+  /** 数据版本之外，调用 setData 时使用的参数版本。 */
+  paramsKey?: string;
   /** data 版本变化时调用（首帧已在创建逻辑里下发过的，通过 markApplied 跳过） */
   apply: (data: T) => void;
   /** data 从有值变为 undefined 时调用（需要清空/重建的图层自行处理） */
@@ -36,10 +38,9 @@ export function useLayerData<T>(
   options: UseLayerDataOptions<T>,
 ): LayerDataController {
   const key = options.dataKey !== undefined ? options.dataKey : data;
+  const { paramsKey } = options;
   const hasData = data !== undefined;
-  const appliedRef = useRef<unknown>(UNSET);
-  const keyRef = useRef<unknown>(key);
-  keyRef.current = key;
+  const appliedRef = useRef<{ key: unknown; paramsKey?: string } | typeof UNSET>(UNSET);
   // apply / onRemove 每次 render 都是新闭包，用 ref 读取最新的一份，避免进 effect 依赖
   const applyRef = useRef(options.apply);
   applyRef.current = options.apply;
@@ -55,13 +56,14 @@ export function useLayerData<T>(
       }
       return;
     }
-    if (Object.is(appliedRef.current, key)) return;
+    const applied = appliedRef.current;
+    if (applied !== UNSET && Object.is(applied.key, key) && applied.paramsKey === paramsKey) return;
     applyRef.current(data as T);
-    appliedRef.current = key;
+    appliedRef.current = { key, paramsKey };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, hasData]);
+  }, [key, hasData, paramsKey]);
 
-  const markApplied = () => { appliedRef.current = keyRef.current; };
+  const markApplied = () => { appliedRef.current = { key, paramsKey }; };
 
   return { key, markApplied };
 }

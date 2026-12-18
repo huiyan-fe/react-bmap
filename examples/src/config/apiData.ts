@@ -149,7 +149,7 @@ export const API_DATA: Record<string, ApiProp[]> = {
     { name: 'language', type: 'string', required: false, description: '地图语言' },
     { name: 'plugins', type: 'string[]', required: false, description: '需要一并加载的 JSAPI 插件' },
     { name: 'timeout', type: 'number', required: false, description: '脚本加载超时（毫秒）' },
-    { name: 'globalConfig', type: 'Record<string, unknown>', required: false, description: 'JSAPI 全局配置；按值比较，内联对象不会导致 driver 重建' },
+    { name: 'globalConfig', type: 'Record<string, unknown>', required: false, description: 'JSAPI 启动配置，按值比较；同一页面已加载 SDK 后，变更会触发 onLoadConflict，保留现有 SDK 和地图' },
     { name: 'unsupportedBehavior', type: '"silent" | "warn" | "throw"', required: false, description: '当前版本不支持的能力如何处理，默认 "warn"；"throw" 只对能力缺失生效' },
     { name: 'fallback', type: 'ReactNode', required: false, description: '加载中渲染的内容，默认 null' },
     { name: 'errorFallback', type: 'ReactNode', required: false, description: '加载失败渲染的内容，默认 null（子树整体不渲染）' },

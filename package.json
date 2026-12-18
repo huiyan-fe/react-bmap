@@ -9,9 +9,14 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
       "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
@@ -35,18 +40,19 @@
     "test:manual": "vite --config test/vite.config.ts --host",
     "typecheck": "tsc --noEmit",
     "test:presence": "node scripts/check-test-presence.mjs",
-    "preflight": "npm run typecheck && npm run test && npm run test:presence && npm run build",
-    "prepublishOnly": "npm run build"
+    "test:package": "node scripts/check-package.mjs",
+    "preflight": "npm run typecheck && npm run test && npm run test:presence && npm run build && npm run test:package",
+    "prepublishOnly": "npm run preflight"
   },
   "peerDependencies": {
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0"
   },
   "dependencies": {
-    "@baidumap/jsapi-loader": "^1.0.0"
+    "@baidumap/jsapi-loader": "^1.0.0",
+    "@baidumap/jsapi-v4-types": "^4.0.6"
   },
   "devDependencies": {
-    "@baidumap/jsapi-v4-types": "^4.0.6",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.10.0",
     "@testing-library/react": "^16.3.2",

@@ -73,6 +73,26 @@ describe('可视化图层运行期选项', () => {
     expect(raws[0].setOptions).toHaveBeenCalledWith({ fillColor: '#ff4d4f' });
   });
 
+  it('data 与 dataKey 不变时，setDataParams 的变化和移除仍会重新下发数据', () => {
+    const { driver, raws } = setup();
+    const data = { type: 'FeatureCollection', features: [] };
+    const { rerender } = renderInMapContext(
+      <PointLayer data={data} dataKey={1} setDataParams={{ key: 'first' }} />, { driver },
+    );
+
+    expect(raws[0].setData).toHaveBeenCalledTimes(1);
+    rerender(<PointLayer data={data} dataKey={1} setDataParams={{ key: 'first' }} />);
+    expect(raws[0].setData).toHaveBeenCalledTimes(1);
+    rerender(<PointLayer data={data} dataKey={1} setDataParams={{ key: 'second' }} />);
+    expect(raws[0].setData).toHaveBeenCalledTimes(2);
+    expect(raws[0].setData).toHaveBeenLastCalledWith(data, { key: 'second' });
+    rerender(<PointLayer data={data} dataKey={1} />);
+    expect(raws[0].setData).toHaveBeenCalledTimes(3);
+    expect(raws[0].setData).toHaveBeenLastCalledWith(data, undefined);
+    expect(raws).toHaveLength(1);
+    expect(driver.removeLayer).not.toHaveBeenCalled();
+  });
+
   it('data 从有值变为 undefined → clearData，不重建', () => {
     const { driver, raws } = setup();
     const data = { type: 'FeatureCollection', features: [] };

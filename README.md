@@ -296,6 +296,8 @@ const points = {
 </Map>
 ```
 
+`data` 默认按引用判断变化。如果原地修改同一个数据对象，通过递增 `dataKey`（如 `dataKey={revision}`）通知图层更新；传了 `dataKey` 后，数据版本只看这个键。将 `data` 设为 `undefined` 会清空图层。支持 `setDataParams` 的图层在参数变化时也会重新下发已有数据，无需修改 `dataKey`。
+
 可选图层：`HeatmapLayer`、`ClusterLayer`、`PointLayer`、`PolylineLayer`、`PolygonLayer`、`TextLayer`、`BarLayer`、`FlyLineLayer`、`TrackLine`。
 
 `TrackLine` 是轨迹动画，播放控制走 `ref`：

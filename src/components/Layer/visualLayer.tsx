@@ -140,6 +140,7 @@ export function createVisualLayer<P extends VisualLayerBaseProps>(
     // render 期间不再序列化 data（1w 点 ≈ 16ms 的开销来自这里）。
     const layerData = useLayerData(props.data as object | undefined, {
       dataKey: props.dataKey,
+      paramsKey: stableStringify(props.setDataParams),
       apply: (d) => {
         try { rawOf()?.setData?.(d, props.setDataParams); }
         catch (e) { debugWarn(`${cfg.displayName}.setData`, e); }

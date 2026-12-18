@@ -22,16 +22,22 @@ export async function loadJSAPI(components: LoadKeyComponents, opts: {
   globalConfig?: Record<string, unknown>;
   onLoadConflict?: (current: LoadKeyComponents, requested: LoadKeyComponents) => void;
 }): Promise<LoaderResult> {
-  const loadKey = buildLoadKey(components);
+  const requested = {
+    ...components,
+    ...(opts.protocol !== undefined ? { protocol: opts.protocol } : {}),
+    ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {}),
+    ...(opts.globalConfig !== undefined ? { globalConfig: opts.globalConfig } : {}),
+  };
+  const loadKey = buildLoadKey(requested);
   const existing = getExisting(loadKey);
   if (existing) {
     const raw = await existing.promise;
     return { rawSDK: raw, version: components.version, loadKey };
   }
 
-  const conflict = detectConflict(loadKey, components);
+  const conflict = detectConflict(loadKey, requested);
   if (conflict) {
-    opts.onLoadConflict?.(conflict, components);
+    opts.onLoadConflict?.(conflict, requested);
     // 不强行覆盖已加载的 SDK，返回已存在的
     for (const entry of getAllEntries()) {
       if (entry.loadKey !== loadKey) {
@@ -42,7 +48,7 @@ export async function loadJSAPI(components: LoadKeyComponents, opts: {
   }
 
   const promise = doLoad(components, opts);
-  register(loadKey, components, promise);
+  register(loadKey, requested, promise);
   const rawSDK = await promise;
   return { rawSDK, version: components.version, loadKey };
 }
