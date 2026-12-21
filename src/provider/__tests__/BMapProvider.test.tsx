@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 
-// ── mock loader 与 createDriver：隔离 provider 的编排逻辑 ──
+// ── mock loader 与 loadDriver：隔离 provider 的编排逻辑 ──
 // loadJSAPI 用可控 deferred，手动决定 resolve/reject 时机，测 generation race。
 const loadCalls: Array<{ components: any; opts: any; resolve: (v: any) => void; reject: (e: any) => void }> = [];
 vi.mock('../../loader', () => ({
@@ -15,8 +15,10 @@ vi.mock('../../loader', () => ({
 const createDriverMock = vi.fn((version: string, rawSDK: unknown) => ({
   version, rawSDK, __fake: true,
 }));
-vi.mock('../../drivers/createDriver', () => ({
-  createDriver: (v: string, raw: unknown, o: unknown) => createDriverMock(v, raw, o),
+const preloadDriverMock = vi.fn();
+vi.mock('../../drivers/loadDriver', () => ({
+  loadDriver: async (v: string, raw: unknown, o: unknown) => createDriverMock(v, raw, o),
+  preloadDriver: (v: string) => preloadDriverMock(v),
 }));
 
 import { BMapProvider } from '../BMapProvider';
@@ -64,6 +66,8 @@ describe('BMapProvider 编排', () => {
       expect(screen.getByTestId('probe')).toHaveTextContent('ready|4.0|has-driver');
     });
     expect(createDriverMock).toHaveBeenCalledWith('4.0', { sdk: true }, expect.anything());
+    // driver 模块在 SDK 加载前就开始预取
+    expect(preloadDriverMock).toHaveBeenCalledWith('4.0');
   });
 
   it('加载失败进入 error，渲染 errorFallback 并调用 onError', async () => {

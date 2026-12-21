@@ -45,7 +45,8 @@
     "typecheck": "tsc --noEmit",
     "test:presence": "node scripts/check-test-presence.mjs",
     "test:package": "node scripts/check-package.mjs",
-    "preflight": "npm run typecheck && npm run test && npm run test:presence && npm run build && npm run test:package",
+    "test:bundle": "node scripts/check-bundle.mjs",
+    "preflight": "npm run typecheck && npm run test && npm run test:presence && npm run build && npm run test:bundle && npm run test:package",
     "prepublishOnly": "npm run preflight"
   },
   "peerDependencies": {

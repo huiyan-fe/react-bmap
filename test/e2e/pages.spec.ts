@@ -106,8 +106,10 @@ for (const version of VERSIONS) {
         await page.goto(`/${p.id}?version=${version}`, { waitUntil: 'domcontentloaded' });
 
         const main = page.locator('.app-main');
-        await expect(main, 'SDK 加载完成并渲染用例页').toBeVisible({ timeout: 40_000 });
-        await expect(page.getByText(/地图 API 加载失败/)).toHaveCount(0);
+        const loadFailed = page.getByText(/地图 API 加载失败/);
+        await expect(main.or(loadFailed), '等待 SDK 加载结果').toBeVisible({ timeout: 40_000 });
+        // 加载失败时把控制台里的原因（SDK 脚本超时 / driver chunk 拉取失败等）一起报出来
+        expect(await loadFailed.count(), `SDK 加载失败：\n${problems.join('\n')}`).toBe(0);
         await expect(main.locator(':scope > *').first(), '用例页有内容').toBeVisible();
 
         await page.waitForTimeout(SETTLE_MS);

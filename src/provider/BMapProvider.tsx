@@ -6,7 +6,7 @@ import type {
 } from '../types';
 import type { BMapContextValue } from '../context/BMapContext';
 import { BMapContext } from '../context/BMapContext';
-import { createDriver } from '../drivers/createDriver';
+import { loadDriver, preloadDriver } from '../drivers/loadDriver';
 import { loadJSAPI } from '../loader';
 import { stableStringify } from '../utils/stableStringify';
 
@@ -90,6 +90,9 @@ export function BMapProvider({
         : prev
     ));
 
+    // driver 模块按版本动态加载，和 SDK 脚本并行下载
+    preloadDriver(version);
+
     loadJSAPI(components, {
       protocol,
       timeout,
@@ -106,9 +109,11 @@ export function BMapProvider({
         if (cancelled || my !== generationRef.current) return;
         const previous = readyRef.current;
         if (previous && previous.loadKey === loadKey && previous.unsupportedBehavior === unsupportedBehavior) return;
-        const driver = createDriver(real, rawSDK, { unsupportedBehavior });
-        readyRef.current = { loadKey, unsupportedBehavior };
-        setState({ status: 'ready', driver, version: real, error: null });
+        return loadDriver(real, rawSDK, { unsupportedBehavior }).then((driver) => {
+          if (cancelled || my !== generationRef.current) return;
+          readyRef.current = { loadKey, unsupportedBehavior };
+          setState({ status: 'ready', driver, version: real, error: null });
+        });
       })
       .catch((err: unknown) => {
         if (cancelled || my !== generationRef.current) return;

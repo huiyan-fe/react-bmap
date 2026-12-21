@@ -12,7 +12,7 @@ npm run preflight
 ./scripts/preflight.sh
 ```
 
-`preflight` = `typecheck → test → test:presence → build → test:package`，任一步失败即停。
+`preflight` = `typecheck → test → test:presence → build → test:bundle → test:package`，任一步失败即停。
 消费者检查默认使用公网 npm，可用 `REACT_BMAP_TEST_REGISTRY` 指定替代源。
 
 ## 逐项清单
@@ -22,7 +22,7 @@ npm run preflight
 - [ ] `npm run build` 成功，并生成 ESM (`dist/index.d.ts`) 和 CJS (`dist/index.d.cts`) 声明
 
 ### 2. 单元测试（L1~L4）
-- [ ] `npm run test` 全绿（当前 43 文件 / 383 用例）
+- [ ] `npm run test` 全绿（当前 43 文件 / 386 用例）
 - [ ] 导出快照 `src/__tests__/exports.test.ts` 未意外变动
 - [ ] 全量组件生命周期契约 `src/__tests__/componentLifecycle.test.tsx` 通过（每个导出组件在 StrictMode 下挂载/改 props/卸载后，overlay/layer/control 与事件监听全部释放）
 - [ ] 驱动契约 `src/drivers/__tests__/driverContract.test.ts` 通过（v3/v4 方法集平价）
@@ -32,7 +32,9 @@ npm run preflight
 
 ### 4. 包出口自检
 - [ ] `npm run test:package` 通过：在干净项目安装 tarball，验证 Node ESM/CJS、无 DOM 的服务端渲染、TypeScript NodeNext/Bundler 及 React 18/19
+- [ ] `npm run test:bundle` 通过：模拟只用 `BMapProvider` + `Map` 的项目打包 `dist`，断言首屏不含其他组件、v3/v4 driver 都是按需加载的动态 chunk，并打印体积
 - [ ] （可选）`publint` + `@arethetypeswrong/cli`
+- [ ] （可选）`REACT_BMAP_DIST=1 npm run test:e2e:chrome`：让 E2E 改测构建产物而不是源码（先 `npm run build`）
 
 ### 5. 真实浏览器 E2E
 

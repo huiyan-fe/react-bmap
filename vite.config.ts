@@ -57,11 +57,16 @@ declare global {
       entry: resolve(__dirname, 'src/index.ts'),
       name: 'ReactBMap',
       formats: ['es', 'cjs'],
-      fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
+      // 保留源码模块结构（dist/index.js、dist/components/Map/Map.js…）。
+      // 打成单文件时，组件都是顶层工厂调用（createOverlayComponent(...)），打包工具判断不了
+      // 能否删除，用户只用 Map 也会带上全部组件；按模块输出后 sideEffects:false 才能整模块摇掉。
+      fileName: (format, entryName) => `${entryName}.${format === 'es' ? 'js' : 'cjs'}`,
     },
     rollupOptions: {
       external: ['react', 'react-dom', 'react/jsx-runtime', '@baidumap/jsapi-loader'],
       output: {
+        preserveModules: true,
+        preserveModulesRoot: 'src',
         globals: {
           react: 'React',
           'react-dom': 'ReactDOM',
