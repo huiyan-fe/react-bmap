@@ -11,6 +11,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '2.3.0',
+    date: '2026-12-21',
+    changes: [
+      'perf(pkg)：dist 改为按源码模块输出（preserveModules），打包工具可以摇掉未使用的组件；只用 BMapProvider + Map 的项目首屏代码从约 180 KB 降到约 27 KB（minify 后，gzip 44 KB → 8 KB）。package.json 出口路径与公开 API 不变',
+      'perf(BMapProvider)：v3 / v4 driver 按 SDK 版本动态加载，与 SDK 脚本并行下载；4.0+ 页面不再下载 v3Driver（约 12 KB）。v3Driver 复用 v4Driver，3.0 页面仍会加载两者。公开的 createDriver 保持同步签名',
+      'fix(BMapProvider)：同一页面已加载 SDK 后再变更 globalConfig / protocol / timeout 等启动配置，改为触发 onLoadConflict（未传时打印 warn），保留现有 SDK、地图实例与视角，不再重挂子树；加载失败后修正配置可重新进入 loading',
+      'fix(Layer)：data 与 dataKey 不变时，setDataParams 变化或移除也会用新参数重新 setData',
+      'fix(pkg)：ESM / CJS 分别提供 index.d.ts / index.d.cts 类型声明，修复 TypeScript NodeNext 下 require 入口的类型解析',
+      'test：真实浏览器巡检全部测试页（v3 / v4 × 90 页，逐个操作面板控件，捕获未捕获异常、console.error 与被吞掉的 SDK 调用失败）；全量组件生命周期契约；test:bundle 校验按需打包；test:package 校验 React 18 / 19、ESM / CJS、SSR 与 TS 消费',
+    ],
+  },
+  {
     version: '2.2.1',
     date: '2026-12-16',
     changes: [
