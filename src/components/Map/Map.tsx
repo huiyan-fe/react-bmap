@@ -205,6 +205,7 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
   const [map, setMap] = useState<MapHandle | null>(null);
 
   const onReadyRef = useLatest(onReady);
+  const onTilesLoadedRef = useLatest(onTilesLoaded);
   const onCenterChangeRef = useLatest(onCenterChange);
   const onZoomChangeRef = useLatest(onZoomChange);
   const onHeadingChangeRef = useLatest(onHeadingChange);
@@ -295,6 +296,26 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
 
     const handle = driver.createMap(containerRef.current, initial);
 
+    // 在首次 centerAndZoom 前订阅，避免等到 setMap 后才收到第二次瓦片事件。
+    // 若 SDK 在初始化过程中同步派发事件，先完成首帧配置，再调用用户回调。
+    const unsubs: Array<() => void> = [];
+    let mapReady = false;
+    const markReady = () => {
+      if (mapReady) return;
+      mapReady = true;
+      setMap(handle);
+      onReadyRef.current?.(handle);
+    };
+    let pendingTiles: MapEvent[] | null = [];
+    const notifyTilesLoaded = (event: MapEvent) => {
+      markReady();
+      onTilesLoadedRef.current?.(event);
+    };
+    unsubs.push(driver.addEventListener(handle, 'tilesloaded', event => {
+      if (pendingTiles) pendingTiles.push(event as MapEvent);
+      else notifyTilesLoaded(event as MapEvent);
+    }));
+
     // ★ 必须 centerAndZoom 初始化后地图才能用（dts 明确要求）
     // 首次渲染的视角设置属于「初始化」而非「用户交互引起的移动」，原生 new BMap.Map(id, options)
     // 传 center/zoom/heading/tilt 时是没有动画的；这里改用 API 补设，需显式传 noAnimation:true
@@ -354,21 +375,10 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
       maskHandlesRef.current = addMapMasks(driver, handle, mask);
     }
 
-    // 延迟暴露 map 实例：
-    // v4 GL 的 WebGL 渲染器需要完成首帧瓦片渲染后，纹理/顶点管线才就绪。
-    // 如果在 tilesloaded 之前添加 overlay，marker 默认图标的 image onload 触发时，
-    // GL 顶点构建器访问未初始化的纹理尺寸 → "Cannot read properties of undefined (reading 'width')"。
-    // 等 tilesloaded 事件（GL 首帧渲染完成），再 setMap 让子组件挂载。
-    // v3 无 GL 渲染，tilesloaded 几乎立即触发；加 500ms fallback 防止事件丢失卡死。
-    const unsubs: Array<() => void> = [];
-    let mapReady = false;
-    const markReady = () => {
-      if (mapReady) return;
-      mapReady = true;
-      setMap(handle);
-      onReadyRef.current?.(handle);
-    };
-    unsubs.push(driver.addEventListener(handle, 'tilesloaded', markReady));
+    // 等首帧瓦片就绪后再挂载子组件，避免过早访问 GL 纹理。兜底只触发就绪。
+    const initialTiles = pendingTiles;
+    pendingTiles = null;
+    initialTiles.forEach(notifyTilesLoaded);
     const fallbackId = setTimeout(markReady, 500);
     unsubs.push(() => clearTimeout(fallbackId));
 
@@ -655,7 +665,7 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
   const eventProps = {
     onClick, onDblClick, onRightClick, onMouseMove, onMouseDown, onMouseUp, onMouseOver, onMouseOut,
     onDragStart, onDragging, onDragEnd, onMoveStart, onMoving, onMoveEnd,
-    onZoomStart, onZooming, onZoomEnd, onResize, onTilesLoaded, onMapTypeChange,
+    onZoomStart, onZooming, onZoomEnd, onResize, onMapTypeChange,
     onTouchStart, onTouchMove, onTouchEnd, onLongPress,
   };
   // 用 ref 持有最新 handler：内联函数（每次渲染新引用）不会触发重订阅。
@@ -671,7 +681,7 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
       onDragStart: 'dragstart', onDragging: 'dragging', onDragEnd: 'dragend',
       onMoveStart: 'movestart', onMoving: 'moving', onMoveEnd: 'moveend',
       onZoomStart: 'zoomstart', onZooming: 'zooming', onZoomEnd: 'zoomend',
-      onResize: 'resize', onTilesLoaded: 'tilesloaded', onMapTypeChange: 'maptypechange',
+      onResize: 'resize', onMapTypeChange: 'maptypechange',
       onTouchStart: 'touchstart', onTouchMove: 'touchmove', onTouchEnd: 'touchend',
       onLongPress: 'longpress',
     };

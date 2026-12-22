@@ -35,19 +35,65 @@ describe('Map 编排', () => {
     expect(document.querySelector('[data-testid="child"]')).not.toBeNull();
   });
 
-  it('tilesloaded 丢失时 500ms fallback 兜底 markReady', () => {
+  it('首个和后续 tilesloaded 都转发一次，替换、移除回调和卸载不留下监听', () => {
     const driver = makeFakeDriver({ loaded: true });
     const onReady = vi.fn();
+    const first = vi.fn();
+    const next = vi.fn();
+    const { rerender, unmount } = renderInBMapContext(
+      <Map onReady={onReady} onTilesLoaded={first} />, { driver },
+    );
+    const event = { type: 'tilesloaded', target: {} };
+    act(() => { driver.__emit('tilesloaded', event); });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(first.mock.calls[0][0]).toBe(event);
+    rerender(<Map onReady={onReady} onTilesLoaded={next} />);
+    act(() => { driver.__emit('tilesloaded', event); });
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    rerender(<Map onReady={onReady} />);
+    act(() => { driver.__emit('tilesloaded', event); });
+    expect(next).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(driver.__listeners.tilesloaded).toHaveLength(0);
+  });
+
+  it('centerAndZoom 同步触发 tilesloaded 时，初始配置完成后再通知用户', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const event = { type: 'tilesloaded', target: {} };
+    driver.centerAndZoom = vi.fn(() => driver.__emit('tilesloaded', event));
+    const onReady = vi.fn();
+    const onTilesLoaded = vi.fn();
     renderInBMapContext(
-      <Map defaultCenter={{ lng: 116, lat: 39 }}>
+      <Map defaultCenter={{ lng: 116, lat: 39 }} defaultTilt={20}
+        onReady={onReady} onTilesLoaded={onTilesLoaded} />, { driver },
+    );
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onTilesLoaded).toHaveBeenCalledTimes(1);
+    expect(onTilesLoaded).toHaveBeenCalledWith(event);
+    expect(driver.setTilt.mock.invocationCallOrder[0]).toBeLessThan(onReady.mock.invocationCallOrder[0]);
+    expect(onReady.mock.invocationCallOrder[0]).toBeLessThan(onTilesLoaded.mock.invocationCallOrder[0]);
+  });
+
+  it('500ms 兜底只通知 onReady，之后的真实瓦片事件仍正常转发', () => {
+    const driver = makeFakeDriver({ loaded: true });
+    const onReady = vi.fn();
+    const onTilesLoaded = vi.fn();
+    renderInBMapContext(
+      <Map defaultCenter={{ lng: 116, lat: 39 }} onReady={onReady} onTilesLoaded={onTilesLoaded}>
         <div data-testid="child">child</div>
       </Map>,
       { driver },
     );
     expect(onReady).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(500); });
-    // onReady 未传也没关系，主要验证子树最终挂载
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onTilesLoaded).not.toHaveBeenCalled();
     expect(document.querySelector('[data-testid="child"]')).not.toBeNull();
+    act(() => { driver.__emit('tilesloaded', { type: 'tilesloaded' }); });
+    expect(onTilesLoaded).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
   it('受控 center：内部 setCenter 触发的 moveend 不回调 onCenterChange（循环抑制）', () => {
