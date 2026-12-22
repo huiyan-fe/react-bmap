@@ -31,5 +31,5 @@ export async function loadDriver(
     // 区分于 SDK 脚本加载失败：这里是本库自己的 chunk 没拉到（多见于发版后旧页面请求已删除的文件）
     throw new Error(`[react-bmap] driver 模块加载失败（version=${version}）：${cause instanceof Error ? cause.message : String(cause)}`);
   }
-  return create(rawSDK as any, version === 'gl' ? { ...opts, version } : opts);
+  return create(rawSDK as any, opts);
 }

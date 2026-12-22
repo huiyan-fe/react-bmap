@@ -44,20 +44,6 @@ function Root() {
 - `version="4.0"`（默认）：WebGL 三维地图，支持旋转、俯仰、3D。
 - `version="3.0"`：传统 2D 地图，更轻量。
 
-**TypeScript 里调用原生 SDK** 时，`onReady` 和 `useMap()` 返回的地图句柄会带上版本。检查 `version` 后，编辑器就能提示这一版原生地图的方法，无需配置 `tsconfig.json`。同一页出现不同版本的 Provider 时，以首次加载成功的版本为准。
-
-```tsx
-import { Map } from '@baidumap/react-bmap';
-
-<Map onReady={map => {
-  if (map.version === '4.0') map.raw.setTilt(30);
-}} />
-```
-
-需要原生构造器时，`useDriver()` 和 `useBMapContext()` 返回的 `driver.rawSDK` 也会跟随 `driver.version`。3.0 的提示依赖提供 `BMapSDKByVersion` 声明的 `@baidumap/jsapi-loader`。使用旧版 Loader 1.0.0 时，3.0 的 `raw` 和 `rawSDK` 仍为 `unknown`。
-
-为兼容已有项目，全局 `BMap` 保留 4.0 声明。TypeScript 无法根据父组件的 JSX 属性切换整个项目的全局类型。
-
 ### 2. 放一张地图
 
 `Map` 必须有确定的宽高，容器没高度会看不到地图。

@@ -459,7 +459,7 @@ export function createV4Driver(
       const hasOpts = options && typeof options === 'object' && Object.keys(options).length > 0;
       const map = hasOpts ? new rawSDK.Map(container, options) : new rawSDK.Map(container);
       collisionManagers.set(map, new CollisionManager(map));
-      return { __brand: 'MapHandle', raw: map, version };
+      return mapHandle(map);
     },
     destroyMap(handle) {
       const map = rawMap(handle);

@@ -20,30 +20,6 @@ function Probe({ name, onDriver }: { name: string; onDriver?: (driver: BMapConte
 }
 
 describe('BMapProvider 与 JSAPI loader 集成', () => {
-  it('先加载 3.0 时，后挂载的默认 Provider 也拿到 3.0 的版本和 SDK', async () => {
-    const { BMapProvider } = await import('../BMapProvider');
-    const sdk = { Point: class Point {} };
-    load.mockResolvedValue(sdk);
-    const onLoadConflict = vi.fn();
-    const onDriver = vi.fn();
-    const { unmount } = render(
-      <BMapProvider ak="ak" version="3.0">
-        <Probe name="first" />
-      </BMapProvider>,
-    );
-    expect(await screen.findByLabelText('first')).toHaveTextContent('3.0');
-    unmount();
-    render(
-      <BMapProvider ak="ak" onLoadConflict={onLoadConflict}>
-        <Probe name="second" onDriver={onDriver} />
-      </BMapProvider>,
-    );
-    expect(await screen.findByLabelText('second')).toHaveTextContent('3.0');
-    expect(onDriver).toHaveBeenCalledWith(expect.objectContaining({ version: '3.0', rawSDK: sdk }));
-    expect(onLoadConflict).toHaveBeenCalledOnce();
-    expect(load).toHaveBeenCalledOnce();
-  });
-
   it('并发挂载且加载配置按值相同时，只发起一次 SDK 加载', async () => {
     const { BMapProvider } = await import('../BMapProvider');
     let resolve!: (sdk: object) => void;

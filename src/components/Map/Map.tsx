@@ -1,8 +1,8 @@
 import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { useBMapContext, type ReadyMapHandle } from '../../context/BMapContext';
+import { useBMapContext } from '../../context/BMapContext';
 import { MapContext } from '../../context/MapContext';
-import type { Point, Bounds, MapMouseEvent, MapMoveEvent, MapZoomEvent, MapEvent } from '../../types';
+import type { MapHandle, Point, Bounds, MapMouseEvent, MapMoveEvent, MapZoomEvent, MapEvent } from '../../types';
 import { MapRefImpl } from './MapRef';
 import type { MapRef } from './MapRef';
 import { useLatest } from '../../utils/useLatest';
@@ -134,7 +134,7 @@ export interface MapProps {
   // 主题
   theme?: string;
   // 回调
-  onReady?: (map: ReadyMapHandle) => void;
+  onReady?: (map: MapHandle) => void;
   onCenterChange?: (point: Point) => void;
   onZoomChange?: (zoom: number) => void;
   onHeadingChange?: (heading: number) => void;
@@ -202,7 +202,7 @@ export const Map = forwardRef<MapRef, MapProps>(function Map(props, ref) {
 
   const { driver, status } = useBMapContext();
   const containerRef = useRef<HTMLDivElement>(null);
-  const [map, setMap] = useState<ReadyMapHandle | null>(null);
+  const [map, setMap] = useState<MapHandle | null>(null);
 
   const onReadyRef = useLatest(onReady);
   const onTilesLoadedRef = useLatest(onTilesLoaded);
