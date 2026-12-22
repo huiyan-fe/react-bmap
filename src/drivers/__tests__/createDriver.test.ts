@@ -31,14 +31,24 @@ describe('createDriver 版本路由', () => {
     expect(d.rawSDK).toBe(rawSDK);
     expect(d.unsupportedBehavior).toBe('ignore');
   });
+
+  it.each(['3.0', '4.0', 'gl'] as const)('地图句柄带有实际版本 %s，原生实例保持不变', (version) => {
+    class NativeMap {}
+    const driver = createDriver(version, { Map: NativeMap }, opts);
+    const handle = driver.createMap(document.createElement('div'), {});
+    expect(handle).toMatchObject({ version, __brand: 'MapHandle' });
+    expect(handle.raw).toBeInstanceOf(NativeMap);
+    expect(handle.raw).not.toHaveProperty('version');
+  });
 });
 
 // BMapProvider 走的异步加载路径：路由规则必须与 createDriver 完全一致
 describe('loadDriver 版本路由与 createDriver 一致', () => {
-  it.each(['3.0', '4.0', '5.0'] as const)('%s', async (version) => {
+  it.each(['3.0', '4.0', 'gl', '5.0'] as const)('%s', async (version) => {
     const loaded = await loadDriver(version, rawSDK, opts);
     const sync = createDriver(version, rawSDK, opts);
     expect(loaded.version).toBe(sync.version);
+    expect(loaded.version).toBe(version === '5.0' ? '4.0' : version);
     expect(loaded.capabilities).toBe(sync.capabilities);
     expect(loaded.rawSDK).toBe(rawSDK);
     expect(Object.keys(loaded).sort()).toEqual(Object.keys(sync).sort());

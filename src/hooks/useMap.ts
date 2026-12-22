@@ -1,5 +1,5 @@
 import { useMapContext } from '../context/MapContext';
-import type { MapHandle } from '../types';
+import type { ReadyMapHandle } from '../context/BMapContext';
 
 /**
  * 拿 MapHandle（可能为 null）。
@@ -12,6 +12,6 @@ import type { MapHandle } from '../types';
  *   拿就绪 handle 的推荐做法：给 `<Map onReady={setMap}>` 传回调，或在 `<Map>` 内放 `useMapReady`
  *   哨兵把 handle 上提到外层 state。
  */
-export function useMap(): MapHandle | null {
+export function useMap(): ReadyMapHandle | null {
   return useMapContext().map;
 }

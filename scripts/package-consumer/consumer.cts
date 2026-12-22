@@ -7,6 +7,8 @@ const zoom: number | undefined = ref.current?.getMaxZoom();
 react.createElement(api.Map, { center: point, zoom, ref });
 
 function useConsumerGeocoder(): Promise<(api.Point | null)[]> {
+  const driver = api.useDriver();
+  if (driver?.version === '4.0') new driver.rawSDK.Map('map').setTheme('dark');
   return api.useGeocoder().getPoints(['北京']);
 }
 

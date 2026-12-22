@@ -62,9 +62,7 @@ async function doLoad(components: LoadKeyComponents, opts: {
   const mod: any = await import('@baidumap/jsapi-loader');
   const Loader = mod.default ?? mod;
 
-  // loader.load 返回对应的命名空间对象（3.0/4.0/未来版本 → window.BMap）
-  // 注意：jsapi-loader 自身类型只声明了 '3.0' | 'gl' | '4.0'，但实际接受任意字符串。
-  // 这里把用户传入的 version 原样透传（包括未来的 '4.1' / '5.0' 等）。
+  // 原样透传版本，由 loader 校验。当前支持 3.0、4.0 和 gl。
   return Loader.load({
     ak: components.ak,
     version: components.version as '3.0' | 'gl' | '4.0',

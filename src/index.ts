@@ -47,7 +47,7 @@ export type { PointShapeLayerShapeType } from './constants';
 
 // Context Hook（高级用法）
 export { useBMapContext } from './context/BMapContext';
-export type { BMapContextValue } from './context/BMapContext';
+export type { BMapContextValue, BMapContextResult, ReadyMapHandle } from './context/BMapContext';
 export { useMapContext } from './context/MapContext';
 export type { MapContextValue } from './context/MapContext';
 export { useOverlayTarget } from './context/OverlayTargetContext';
